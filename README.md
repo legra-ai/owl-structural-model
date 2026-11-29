@@ -170,6 +170,12 @@ which must represent its intended structural identity. Hashing relies on the
 corresponding `Hash` contract. This is structural equality, not entailment or
 datatype value equality.
 
+Generated tests check permutation/duplication equality and hash laws separately
+from exact JSON/Postcard source-occurrence preservation. The
+[structural value benchmarks](docs/benchmarks.md) measure width and nesting costs
+with a reproducible, dependency-free harness; timings are observations, not
+correctness thresholds or consumer resource limits.
+
 `owl:Thing` and `owl:Nothing` each have one representation as named class IRIs.
 Use `ClassExpression::thing()`/`nothing()` and `is_thing()`/`is_nothing()` for their
 standard construction and classification. Inverses contain a named property IRI,
