@@ -32,15 +32,19 @@ impl<T, const MIN: usize> OperandSet<T, MIN> {
     {
         let (chunks, remainder) = self.as_slice().as_chunks::<4>();
         for (index, chunk) in chunks.iter().enumerate() {
-            // Compare each candidate once, without short-circuiting this group.
-            // This permits vectorization for primitive payloads while avoiding
-            // a contains-then-position search that repeats recursive equality.
-            let matches = u8::from(chunk[0] == *member)
-                | (u8::from(chunk[1] == *member) << 1)
-                | (u8::from(chunk[2] == *member) << 2)
-                | (u8::from(chunk[3] == *member) << 3);
-            if matches != 0 {
-                return Some(index * 4 + matches.trailing_zeros() as usize);
+            // Return immediately: eagerly comparing the rest of a matching
+            // group repeats expensive equality for recursive duplicates.
+            if chunk[0] == *member {
+                return Some(index * 4);
+            }
+            if chunk[1] == *member {
+                return Some(index * 4 + 1);
+            }
+            if chunk[2] == *member {
+                return Some(index * 4 + 2);
+            }
+            if chunk[3] == *member {
+                return Some(index * 4 + 3);
             }
         }
         remainder

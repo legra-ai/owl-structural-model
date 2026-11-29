@@ -36,15 +36,22 @@ enum RecursiveValue {
     Association(OperandSet<Self>),
 }
 
-fn recursive_value(depth: usize, reverse: bool, comparisons: &Rc<Cell<usize>>) -> RecursiveValue {
+fn recursive_value(
+    depth: usize,
+    fanout: usize,
+    reverse: bool,
+    comparisons: &Rc<Cell<usize>>,
+) -> RecursiveValue {
     let mut value = RecursiveValue::Leaf(Counted::new(0, comparisons));
     for level in 1..=depth {
-        let leaf = RecursiveValue::Leaf(Counted::new(level, comparisons));
-        let members = if reverse {
-            vec![leaf, value]
-        } else {
-            vec![value, leaf]
-        };
+        // bounded: fanout is 2, 4, or 5; only one child is recursive.
+        let mut members = vec![value];
+        members.extend((1..fanout).map(|offset| {
+            RecursiveValue::Leaf(Counted::new(level * fanout + offset, comparisons))
+        }));
+        if reverse {
+            members.reverse();
+        }
         value = RecursiveValue::Association(OperandSet::new(members));
     }
     value
@@ -59,17 +66,19 @@ fn literal_leaf(id: usize, comparisons: &Rc<Cell<usize>>) -> ClassExpression<Cou
 
 fn recursive_class(
     depth: usize,
+    fanout: usize,
     reverse: bool,
     comparisons: &Rc<Cell<usize>>,
 ) -> ClassExpression<Counted, ()> {
     let mut value = literal_leaf(0, comparisons);
     for level in 1..=depth {
-        let leaf = literal_leaf(level, comparisons);
-        let members = if reverse {
-            vec![leaf, value]
-        } else {
-            vec![value, leaf]
-        };
+        // bounded: fanout is 2, 4, or 5; only one child is recursive.
+        let mut members = vec![value];
+        members
+            .extend((1..fanout).map(|offset| literal_leaf(level * fanout + offset, comparisons)));
+        if reverse {
+            members.reverse();
+        }
         value = ClassExpression::object_union_of(members).unwrap();
     }
     value
@@ -77,38 +86,42 @@ fn recursive_class(
 
 #[test]
 fn unique_recursive_operand_sets_have_linear_payload_comparison_cost() {
-    for reverse in [false, true] {
-        for depth in [0, 1, 2, 4, 8, 12] {
-            let comparisons = Rc::new(Cell::new(0));
-            let left = recursive_value(depth, false, &comparisons);
-            let right = recursive_value(depth, reverse, &comparisons);
-            assert_eq!(left, right);
-            let actual = comparisons.get();
-            let budget = 4 * (depth + 1);
-            assert!(
-                actual <= budget,
-                "depth {depth}, reverse {reverse}: {actual} payload comparisons exceed linear budget {budget} for {} leaves",
-                depth + 1,
-            );
+    for fanout in [2, 4, 5] {
+        for reverse in [false, true] {
+            for depth in [0, 1, 2, 4, 8, 12] {
+                let comparisons = Rc::new(Cell::new(0));
+                let left = recursive_value(depth, fanout, false, &comparisons);
+                let right = recursive_value(depth, fanout, reverse, &comparisons);
+                assert_eq!(left, right);
+                let actual = comparisons.get();
+                let leaves = (fanout - 1) * depth + 1;
+                let budget = 2 * fanout * leaves;
+                assert!(
+                    actual <= budget,
+                    "fanout {fanout}, depth {depth}, reverse {reverse}: {actual} payload comparisons exceed linear budget {budget} for {leaves} leaves",
+                );
+            }
         }
     }
 }
 
 #[test]
 fn nested_owl_unions_have_linear_literal_comparison_cost() {
-    for reverse in [false, true] {
-        for depth in [0, 1, 2, 4, 8, 12] {
-            let comparisons = Rc::new(Cell::new(0));
-            let left = recursive_class(depth, false, &comparisons);
-            let right = recursive_class(depth, reverse, &comparisons);
-            assert_eq!(left, right);
-            let actual = comparisons.get();
-            let budget = 4 * (depth + 1);
-            assert!(
-                actual <= budget,
-                "OWL union depth {depth}, reverse {reverse}: {actual} literal comparisons exceed linear budget {budget} for {} leaves",
-                depth + 1,
-            );
+    for fanout in [2, 4, 5] {
+        for reverse in [false, true] {
+            for depth in [0, 1, 2, 4, 8, 12] {
+                let comparisons = Rc::new(Cell::new(0));
+                let left = recursive_class(depth, fanout, false, &comparisons);
+                let right = recursive_class(depth, fanout, reverse, &comparisons);
+                assert_eq!(left, right);
+                let actual = comparisons.get();
+                let leaves = (fanout - 1) * depth + 1;
+                let budget = 2 * fanout * leaves;
+                assert!(
+                    actual <= budget,
+                    "OWL union fanout {fanout}, depth {depth}, reverse {reverse}: {actual} literal comparisons exceed linear budget {budget} for {leaves} leaves",
+                );
+            }
         }
     }
 }
@@ -184,6 +197,34 @@ fn nonreflexive_payloads_still_require_a_successful_match() {
         OperandSet::new(vec![1.0]),
         OperandSet::new(vec![1.0, f64::NAN])
     );
+}
+
+fn repeated_recursive_value(depth: usize, comparisons: &Rc<Cell<usize>>) -> RecursiveValue {
+    if depth == 0 {
+        return RecursiveValue::Leaf(Counted::new(0, comparisons));
+    }
+    // bounded: four children per level, depth at most four (256 leaves/input).
+    RecursiveValue::Association(OperandSet::new(
+        (0..4)
+            .map(|_| repeated_recursive_value(depth - 1, comparisons))
+            .collect(),
+    ))
+}
+
+#[test]
+fn duplicate_recursive_children_do_not_add_comparison_work() {
+    // The original short-circuit scans made eight child comparisons per node.
+    for (depth, budget) in [1, 8, 64, 512, 4096].into_iter().enumerate() {
+        let comparisons = Rc::new(Cell::new(0));
+        let left = repeated_recursive_value(depth, &comparisons);
+        let right = repeated_recursive_value(depth, &comparisons);
+        assert_eq!(left, right);
+        let actual = comparisons.get();
+        assert!(
+            actual <= budget,
+            "duplicate depth {depth}: {actual} comparisons exceed original budget {budget}"
+        );
+    }
 }
 
 #[test]
