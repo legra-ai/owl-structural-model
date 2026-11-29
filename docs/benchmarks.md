@@ -174,6 +174,12 @@ a86be953c3c61d27c0f9ba075e202f50b89f793642ca8ccc06d468199cb55e36  final executab
 b5e74700c9701f93e36786ecae53a7bc8fcafd44ee87baaf24aebeb5e9c70085  final src/operand_set.rs
 ```
 
+Integration subsequently rebased onto automatic version commit `fdcb2e4`
+(2.3.9). That commit only changes the package's own version in the manifest
+and lockfile. The measured comparison source and harness fingerprints remain
+unchanged; these timings and the earlier lockfile fingerprint describe the
+pre-rebase 2.3.8 builds.
+
 Build with `cargo bench --locked --bench structural_values --no-run`, then run
 the resulting baseline, final, and baseline executables sequentially with
 `--bench`. Both builds used the normal Cargo bench profile. Each executable
