@@ -48,8 +48,34 @@ impl<'a, T, const MIN: usize> IntoIterator for &'a OperandSet<T, MIN> {
 }
 impl<T: PartialEq, const MIN: usize> PartialEq for OperandSet<T, MIN> {
     fn eq(&self, other: &Self) -> bool {
-        self.iter().all(|member| other.contains(member))
-            && other.iter().all(|member| self.contains(member))
+        const WORD_BITS: usize = usize::BITS as usize;
+        if self.is_empty() || other.is_empty() {
+            return self.is_empty() && other.is_empty();
+        }
+
+        let word_count = other.len().div_ceil(WORD_BITS);
+        let mut inline = [0_usize; 1];
+        // bounded: one witness bit per occurrence in the caller-budgeted RHS.
+        // Small associations stay on the stack, including binary recursive nodes.
+        let mut heap = Vec::new();
+        let witnessed = if word_count == 1 {
+            &mut inline[..]
+        } else {
+            heap.resize(word_count, 0_usize);
+            heap.as_mut_slice()
+        };
+
+        for member in self {
+            let Some(index) = other.iter().position(|candidate| candidate == member) else {
+                return false;
+            };
+            // A successful match also proves reverse membership by PartialEq's
+            // symmetry. Reuse it instead of recursively comparing it again.
+            witnessed[index / WORD_BITS] |= 1 << (index % WORD_BITS);
+        }
+        other.iter().enumerate().all(|(index, member)| {
+            witnessed[index / WORD_BITS] & (1 << (index % WORD_BITS)) != 0 || self.contains(member)
+        })
     }
 }
 impl<T: Eq, const MIN: usize> Eq for OperandSet<T, MIN> {}
