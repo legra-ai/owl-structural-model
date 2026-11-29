@@ -43,6 +43,14 @@ Measured on 2026-11-29 from source `aef70df` (model source based on `b8ebbc7`,
 version 2.3.8), using the command above. Host: Apple M3 Max, 16 logical CPUs,
 128 GiB RAM, macOS 27.0.1 (26A434), `aarch64-apple-darwin`.
 Compiler: `rustc 1.99.1 (58cf8f9c3 2026-10-13)`, LLVM 23.1.1.
+The benchmark-lane commit is integrated without changing its harness. For
+reproduction independent of that local commit ID, the SHA-256 fingerprints are:
+
+```text
+dce450ef57748aedff57973a6ac9817f5150aa987b66dd1ee7b72dbdf1c8eef6  benches/structural_values.rs
+230c54f92da041fe01870224dcf4223529794ad9fd063a191ac19d9ad61aed5d  Cargo.lock
+```
+
 Default Cargo bench profile, without custom `RUSTFLAGS`, CPU affinity, or a
 frequency governor. Other development work was active on this host; seven
 batches within one run do not establish cross-host or isolated-run statistics.
