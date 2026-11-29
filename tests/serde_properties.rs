@@ -4,7 +4,7 @@ mod strategies;
 
 use std::fmt::Debug;
 
-use owl_structural_model::{AxiomKind, OperandSet, OwlLiteral};
+use owl_structural_model::{AxiomKind, OperandSet, OwlLiteral, UnorderedPair};
 use proptest::prelude::*;
 use serde::ser::SerializeStructVariant;
 use serde::{Serialize, Serializer, de::DeserializeOwned};
@@ -152,6 +152,24 @@ proptest! {
         let bytes = postcard::to_allocvec(&association).unwrap();
         prop_assert_eq!(&bytes, &postcard::to_allocvec(&source).unwrap());
         let binary_decoded: OperandSet<u8> = postcard::from_bytes(&bytes).unwrap();
+        prop_assert_eq!(binary_decoded.as_slice(), source.as_slice());
+    }
+
+    #[test]
+    fn unordered_pairs_preserve_source_occurrences(
+        first in 0_u8..=127,
+        second in 128_u8..=255,
+    ) {
+        let source = [first, second];
+        let pair = UnorderedPair::new(first, second);
+        prop_assert_eq!(pair.as_slice(), source.as_slice());
+        let json = serde_json::to_string(&pair).unwrap();
+        prop_assert_eq!(&json, &serde_json::to_string(&source).unwrap());
+        let json_decoded: UnorderedPair<u8> = serde_json::from_str(&json).unwrap();
+        prop_assert_eq!(json_decoded.as_slice(), source.as_slice());
+        let bytes = postcard::to_allocvec(&pair).unwrap();
+        prop_assert_eq!(&bytes, &postcard::to_allocvec(&source).unwrap());
+        let binary_decoded: UnorderedPair<u8> = postcard::from_bytes(&bytes).unwrap();
         prop_assert_eq!(binary_decoded.as_slice(), source.as_slice());
     }
 
