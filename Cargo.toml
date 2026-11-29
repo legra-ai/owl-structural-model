@@ -22,7 +22,13 @@ include = [
     "src/**/*.rs",
     "tests/**/*.rs",
     "tests/fixtures/**",
+    "benches/**/*.rs",
+    "docs/benchmarks.md",
 ]
+
+[[bench]]
+name = "structural_values"
+harness = false
 
 [lib]
 doctest = true

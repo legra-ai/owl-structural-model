@@ -4,7 +4,7 @@ mod strategies;
 
 use std::fmt::Debug;
 
-use owl_structural_model::{AxiomKind, OwlLiteral};
+use owl_structural_model::{AxiomKind, OperandSet, OwlLiteral, UnorderedPair};
 use proptest::prelude::*;
 use serde::ser::SerializeStructVariant;
 use serde::{Serialize, Serializer, de::DeserializeOwned};
@@ -16,9 +16,13 @@ type DataRange = owl_structural_model::DataRange;
 
 fn round_trips<T: Serialize + DeserializeOwned + PartialEq + Debug>(value: &T) {
     let json = serde_json::to_string(value).unwrap();
-    assert_eq!(&serde_json::from_str::<T>(&json).unwrap(), value);
+    let decoded_json: T = serde_json::from_str(&json).unwrap();
+    assert_eq!(&decoded_json, value);
+    assert_eq!(serde_json::to_string(&decoded_json).unwrap(), json);
     let bytes = postcard::to_allocvec(value).unwrap();
-    assert_eq!(&postcard::from_bytes::<T>(&bytes).unwrap(), value);
+    let decoded_bytes: T = postcard::from_bytes(&bytes).unwrap();
+    assert_eq!(&decoded_bytes, value);
+    assert_eq!(postcard::to_allocvec(&decoded_bytes).unwrap(), bytes);
 }
 
 /// Insert an unknown member into the object of an externally tagged struct variant.
@@ -125,6 +129,81 @@ proptest! {
         let json = serde_json::to_string(&value).unwrap();
         prop_assert!(with_unknown_field(&json).is_some(), "axioms are struct variants: {json}");
         rejects_unknown_fields(&value);
+    }
+
+    // Compare with an ordered Vec oracle: OperandSet's own equality deliberately
+    // ignores order and multiplicity, and reserialization alone cannot detect a
+    // serializer that has already discarded source occurrences.
+    #[test]
+    fn unordered_associations_preserve_source_occurrences(
+        first in 0_u8..=127,
+        second in 128_u8..=255,
+        rotation in 0_usize..4,
+    ) {
+        // bounded: four source occurrences, with duplicates and a non-palindromic order.
+        let mut source = vec![second, first, second, first];
+        source.rotate_left(rotation);
+        let association = OperandSet::new(source.clone());
+        prop_assert_eq!(association.as_slice(), source.as_slice());
+        let json = serde_json::to_string(&association).unwrap();
+        prop_assert_eq!(&json, &serde_json::to_string(&source).unwrap());
+        let json_decoded: OperandSet<u8> = serde_json::from_str(&json).unwrap();
+        prop_assert_eq!(json_decoded.as_slice(), source.as_slice());
+        let bytes = postcard::to_allocvec(&association).unwrap();
+        prop_assert_eq!(&bytes, &postcard::to_allocvec(&source).unwrap());
+        let binary_decoded: OperandSet<u8> = postcard::from_bytes(&bytes).unwrap();
+        prop_assert_eq!(binary_decoded.as_slice(), source.as_slice());
+    }
+
+    #[test]
+    fn unordered_pairs_preserve_source_occurrences(
+        first in 0_u8..=127,
+        second in 128_u8..=255,
+    ) {
+        let source = [first, second];
+        let pair = UnorderedPair::new(first, second);
+        prop_assert_eq!(pair.as_slice(), source.as_slice());
+        let json = serde_json::to_string(&pair).unwrap();
+        prop_assert_eq!(&json, &serde_json::to_string(&source).unwrap());
+        let json_decoded: UnorderedPair<u8> = serde_json::from_str(&json).unwrap();
+        prop_assert_eq!(json_decoded.as_slice(), source.as_slice());
+        let bytes = postcard::to_allocvec(&pair).unwrap();
+        prop_assert_eq!(&bytes, &postcard::to_allocvec(&source).unwrap());
+        let binary_decoded: UnorderedPair<u8> = postcard::from_bytes(&bytes).unwrap();
+        prop_assert_eq!(binary_decoded.as_slice(), source.as_slice());
+    }
+
+    #[test]
+    fn nested_class_source_occurrences_round_trip(
+        first in strategies::class_expression(),
+        second in strategies::class_expression(),
+    ) {
+        let forward = ClassExpression::object_union_of(vec![first.clone(), second.clone()]).unwrap();
+        let reverse = ClassExpression::object_union_of(vec![second, first]).unwrap();
+        prop_assert_eq!(&forward, &reverse);
+        round_trips(&ClassExpression::object_intersection_of(vec![forward.clone(), reverse, forward]).unwrap());
+    }
+
+    #[test]
+    fn nested_data_source_occurrences_round_trip(
+        first in strategies::data_range(),
+        second in strategies::data_range(),
+    ) {
+        let forward = DataRange::data_union_of(vec![first.clone(), second.clone()]).unwrap();
+        let reverse = DataRange::data_union_of(vec![second, first]).unwrap();
+        prop_assert_eq!(&forward, &reverse);
+        round_trips(&DataRange::data_intersection_of(vec![forward.clone(), reverse, forward]).unwrap());
+    }
+
+    #[test]
+    fn axiom_source_occurrences_round_trip(
+        first in strategies::class_expression(),
+        second in strategies::class_expression(),
+    ) {
+        let forward = ClassExpression::object_union_of(vec![first.clone(), second.clone()]).unwrap();
+        let reverse = ClassExpression::object_union_of(vec![second, first]).unwrap();
+        prop_assert_eq!(&forward, &reverse);
+        round_trips(&Axiom::equivalent_classes(vec![forward.clone(), reverse, forward]).unwrap());
     }
 
     #[test]

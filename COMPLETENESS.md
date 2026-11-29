@@ -13,10 +13,10 @@ The reference is the [OWL 2 Structural Specification, second edition](https://ww
 | Annotations | Ontology/axiom annotation values and recursively annotated annotations | `complete_grammar.rs`, `structural_identity.rs` |
 | Ontology identity and changes | Anonymous/named/versioned IDs; imports, annotations and axioms in ordered patches | `serde_round_trips.rs` |
 | Local arity | Protected minimum occurrence counts for Boolean expressions, enumerations, n-ary axioms, facets and ordered property lists | `complete_arities.rs`, `serde_invariants.rs` |
-| Structural identity | Unordered association equality/hash; ordered chains and assertion positions; exact literal identity | `structural_identity.rs`, `property_axioms.rs` |
+| Structural identity | Unordered association equality/hash; generated permutation and duplicate-insertion laws; ordered chains and assertion positions; exact literal identity | `structural_identity.rs`, `structural_identity_properties.rs`, `property_axioms.rs` |
 | Generic and borrowed values | Literals/anonymous identities propagate through class expressions, ranges, annotations, assertions and patches | `shared_rdf.rs` |
 | Reserved vocabulary | 7 built-in entities, 9 reserved annotation properties, 9 constraining facets and the 33 datatypes of the OWL 2 datatype map | `vocabulary.rs` |
-| Serialization | JSON and non-self-describing Postcard; checked nested input and rejected unknown semantic fields; property-based round trips; golden bytes per axiom family | All integration suites, especially `serde_strictness.rs`, `serde_properties.rs` and `golden.rs` |
+| Serialization | JSON and non-self-describing Postcard; checked nested input and rejected unknown semantic fields; generated exact source-occurrence round trips and independent sequence oracles; golden bytes per axiom family | All integration suites, especially `serde_strictness.rs`, `serde_properties.rs` and `golden.rs` |
 
 The class-expression inventory is `Class`, four Boolean/enumeration constructors, two object quantifiers, object value/self restrictions, three object cardinalities, two data quantifiers, a data value restriction and three data cardinalities. Built-in classes are named IRIs, not additional expression categories. `ClassExpressionKind`, `AxiomKind` and `DataRangeKind` expose the complete catalogs for consumers as `ALL`, each category naming its functional-syntax production.
 
