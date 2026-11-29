@@ -25,6 +25,29 @@ impl<T, const MIN: usize> OperandSet<T, MIN> {
     pub fn as_slice(&self) -> &[T] {
         self.0.as_slice()
     }
+
+    fn member_index(&self, member: &T) -> Option<usize>
+    where
+        T: PartialEq,
+    {
+        let (chunks, remainder) = self.as_slice().as_chunks::<4>();
+        for (index, chunk) in chunks.iter().enumerate() {
+            // Compare each candidate once, without short-circuiting this group.
+            // This permits vectorization for primitive payloads while avoiding
+            // a contains-then-position search that repeats recursive equality.
+            let matches = u8::from(chunk[0] == *member)
+                | (u8::from(chunk[1] == *member) << 1)
+                | (u8::from(chunk[2] == *member) << 2)
+                | (u8::from(chunk[3] == *member) << 3);
+            if matches != 0 {
+                return Some(index * 4 + matches.trailing_zeros() as usize);
+            }
+        }
+        remainder
+            .iter()
+            .position(|candidate| candidate == member)
+            .map(|index| self.len() - remainder.len() + index)
+    }
 }
 impl<T> OperandSet<T, 0> {
     /// Create a possibly empty unordered association.
@@ -66,7 +89,7 @@ impl<T: PartialEq, const MIN: usize> PartialEq for OperandSet<T, MIN> {
         };
 
         for member in self {
-            let Some(index) = other.iter().position(|candidate| candidate == member) else {
+            let Some(index) = other.member_index(member) else {
                 return false;
             };
             // A successful match also proves reverse membership by PartialEq's
