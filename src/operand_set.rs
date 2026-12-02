@@ -80,6 +80,15 @@ impl<T: PartialEq, const MIN: usize> PartialEq for OperandSet<T, MIN> {
             return self.is_empty() && other.is_empty();
         }
 
+        // One distinct member must match every source occurrence on the other
+        // side. Reject the first different occurrence without a witness bitmap.
+        match (self.as_slice(), other.as_slice()) {
+            ([member], others) | (others, [member]) => {
+                return others.iter().all(|candidate| candidate == member);
+            }
+            _ => {}
+        }
+
         let word_count = other.len().div_ceil(WORD_BITS);
         let mut inline = [0_usize; 1];
         // bounded: one witness bit per occurrence in the caller-budgeted RHS.

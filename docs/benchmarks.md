@@ -15,11 +15,18 @@ checks instead of timing. The same bounded smoke path runs under
 `cargo test --all-targets`, including from the published package. Timing only
 starts when Cargo supplies `--bench`.
 
-The suite measures integer operand sets of 16, 64, 256, and 1,024 occurrences:
-equal reversed orders, unequal sets whose last member differs, and repeated
-occurrences with exactly eight unique values. It also measures equal reversed
-and last-member-unequal unions of named OWL classes at those widths. Sizes and
-fixture loops are fixed; this harness never reads a workspace-scale relation.
+The original wide suite measures integer operand sets of 16, 64, 256, and
+1,024 occurrences: equal reversed orders, unequal sets whose last member
+differs, and repeated occurrences with exactly eight unique values. Equal
+reversed and last-member-unequal unions of named OWL classes use those widths.
+Additional flat-set cases cover widths 0, 1, 2, 4, 63, 64, and 65, including the
+64-bit witness-word boundary. Singleton-versus-many cases use widths 0, 1, 2,
+4, 16, 63, 64, 65, 256, and 1,024 on the many side, in both argument directions.
+They include ascending/reversed distinct members, a last differing member after
+repetitions, and equal duplicate occurrences. Zero/one-occurrence fixtures use
+raw operand sets; no invalid singleton or empty OWL union is constructed. All
+fixture loops and sizes are fixed; this harness never reads a workspace-scale
+relation. Smoke checks cover the new shapes without running timing batches.
 
 For recursive values, nested binary unions have depths 0, 4, 8, and 12. Each
 level adds one distinct named leaf and one union node: the input therefore has
@@ -382,3 +389,104 @@ nested_union_equal,12,hash,32768,491,509,525,32768,589,805,1197,32768,487,502,50
 complement_chain_equal,192,eq,65536,245,248,253,65536,250,275,282,65536,290,292,293
 complement_chain_equal,192,hash,16384,692,709,714,16384,730,778,805,16384,685,716,731
 ```
+
+## Singleton comparison follow-up
+
+Measured on 2026-12-02 on the same Apple M3 Max host (16 logical CPUs, 128 GiB,
+macOS 27.0.1 build 26A434), with Rust 1.99.1 / LLVM 23.1.1 and the unchanged
+seven-batch harness described above. This controlled build used manifest version
+2.3.11 from merged revision `1a4352f`. The candidate changed only
+`src/operand_set.rs`; its shared singleton-dispatch source is identified by the
+candidate fingerprint below. A later manifest-only 2.3.12 version
+preparation does not change that source file. The same benchmark file, manifest,
+lockfile, compiler, flags, and host were used for every compared run.
+
+SHA-256 fingerprints identify the exact inputs independently of branch names:
+
+```text
+8a9482a21b7203701e6a543c4b016b80ad0ccbf67bc5180c65ec2f40b0e5b46a  benches/structural_values.rs
+b5e74700c9701f93e36786ecae53a7bc8fcafd44ee87baaf24aebeb5e9c70085  baseline src/operand_set.rs
+4e4bf52484870d0ccf2faa737fa853ce7394f404fd052b50dbf75c4cb21aa442  candidate src/operand_set.rs
+ebdc2b834a0e4b87bfe8a968dfd788ebaa85812368691e38c1d84d28df15700d  Cargo.lock
+0b60855694b6b15fe4766d64f3fa691f85d6fd90cc4a7f8c5c7b9fec340ffe8c  Cargo.toml (controlled 2.3.11 manifest)
+```
+
+The retained comparison has 268 matching CSV rows per run, including all original
+cases. Tables below show equality medians in nanoseconds from baseline, final
+candidate, and restored-baseline runs. Fixture creation and hash-law assertions
+remain outside timing. Hash rows measure only the left input, so a singleton-left
+hash remains constant work even when the many-side width grows.
+
+The deterministic regression is the primary evidence: comparing a singleton
+containing the last member against 1,024 distinct occurrences required 1,025
+payload comparisons, although the first differing occurrence proves inequality.
+The shared singleton path rejects it in one comparison and allocates no witness
+bitmap. It retains the `PartialEq`-only contract and checks every occurrence when
+necessary, including equal duplicates and a late differing member. Empty-side
+and nonreflexive-payload behavior remain covered by semantic tests.
+
+| Case | Width/depth | Baseline before | Shared singleton path | Baseline after |
+| --- | ---: | ---: | ---: | ---: |
+| `singleton_distinct_ascending` | 1024 | 199 | 1 | 202 |
+| `many_singleton_distinct_ascending` | 1024 | 2 | 1 | 2 |
+| `singleton_distinct_descending` | 1024 | 197 | 1 | 198 |
+| `many_singleton_distinct_descending` | 1024 | 2 | 1 | 2 |
+| `singleton_last_difference` | 1024 | 992 | 296 | 1,014 |
+| `many_singleton_last_difference` | 1024 | 833 | 295 | 832 |
+| `singleton_equal_duplicates` | 1024 | 997 | 292 | 994 |
+| `many_singleton_equal_duplicates` | 1024 | 830 | 296 | 838 |
+
+For distinct ascending/reversed cases wider than one occurrence, the singleton
+matches the far end and the first many-side occurrence differs. At width one the
+sets are equal; at width zero the empty side differs from the singleton. The
+last-difference cases put the mismatch after otherwise equal repeated members.
+These distinctions are checked before each timing measurement.
+
+Tiny and 64-bit boundary controls expose overhead beyond the target case:
+
+| Case | Width/depth | Baseline before | Shared singleton path | Baseline after |
+| --- | ---: | ---: | ---: | ---: |
+| `small_set_equal_reversed` | 0 | 1 | 1 | 1 |
+| `small_set_equal_reversed` | 1 | 3 | 1 | 3 |
+| `small_set_equal_reversed` | 2 | 6 | 6 | 6 |
+| `small_set_equal_reversed` | 4 | 9 | 11 | 9 |
+| `small_set_equal_reversed` | 63 | 428 | 452 | 434 |
+| `small_set_equal_reversed` | 64 | 443 | 474 | 441 |
+| `small_set_equal_reversed` | 65 | 459 | 489 | 466 |
+
+Original wide and recursive controls remain in the same measured executable:
+
+| Case | Width/depth | Baseline before | Shared singleton path | Baseline after |
+| --- | ---: | ---: | ---: | ---: |
+| `set_equal_reversed` | 1024 | 95,777 | 100,176 | 95,910 |
+| `set_duplicates_eight_unique` | 1024 | 2,726 | 2,979 | 2,721 |
+| `class_union_equal_reversed` | 1024 | 1,855,052 | 1,896,390 | 1,872,062 |
+| `class_union_unequal_last` | 1024 | 1,829,453 | 1,918,020 | 1,861,437 |
+| `nested_union_equal` | 12 | 166 | 172 | 171 |
+| `complement_chain_equal` | 192 | 238 | 244 | 242 |
+
+This is a targeted improvement, not an all-case speedup. Four-member equality
+measured 11 ns versus 9 ns in both surrounding baselines; the 63/64/65-member
+controls also show modest overhead. Wide class-union equality was about 1–2%
+slower than the surrounding baselines, and the unequal-last case about 3–5%
+slower. Wide integer-set equality was about 4.5% slower, and duplicate-heavy
+integer-set equality about 9.4% slower. The recursive controls vary within a few
+nanoseconds. Distinct flat n-ary equality
+still has its generic quadratic worst case; the singleton path does not replace
+that algorithm or introduce `Hash`/`Ord` bounds.
+
+The timer divides batch durations by iteration counts using integer division.
+Reported 1 ns medians therefore have whole-nanosecond quantization and are not
+precision measurements of a 1 ns operation. Do not turn the 199/1 table entries
+into a precise wall-clock speedup claim. Comparison counts establish the removed
+work independently of this resolution limit.
+
+An initial candidate run overlapped other compilation and showed larger control
+slowdowns; repeating without that compilation removed most of the complement
+control difference. The final candidate above uses one shared singleton dispatch,
+and heavy parent compilation was paused for its run and the final baseline.
+Other host activity, scheduling and code layout remain uncontrolled; no CPU
+affinity or cross-host statistics were used. These data justify the narrow
+short-circuit behavior, not a production service latency guarantee or a CI timing
+gate. Reproduce with `cargo bench --locked --bench structural_values`; CI keeps
+the bounded semantic smoke path only.
