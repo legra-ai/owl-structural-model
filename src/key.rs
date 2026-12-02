@@ -56,6 +56,7 @@ impl KeyProperties {
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
+#[serde(rename = "KeyProperties")]
 struct KeyPropertiesInput {
     // bounded: object properties of one deserialized structural key axiom.
     object_properties: Vec<ObjectPropertyExpression>,

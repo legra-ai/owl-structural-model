@@ -91,7 +91,7 @@ pub enum OntologyPatchOperation<L = crate::OwlLiteral, B = crate::BlankNodeId> {
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-#[serde(rename = "OntologyPatch<L, B>")]
+#[serde(rename = "OntologyPatch")]
 struct OntologyPatchInput<L, B> {
     target: OntologyId,
     // bounded: operations of one submitted structural patch.
