@@ -469,7 +469,9 @@ This is a targeted improvement, not an all-case speedup. Four-member equality
 measured 11 ns versus 9 ns in both surrounding baselines; the 63/64/65-member
 controls also show modest overhead. Wide class-union equality was about 1–2%
 slower than the surrounding baselines, and the unequal-last case about 3–5%
-slower. Other controls vary within a few nanoseconds. Distinct flat n-ary equality
+slower. Wide integer-set equality was about 4.5% slower, and duplicate-heavy
+integer-set equality about 9.4% slower. The recursive controls vary within a few
+nanoseconds. Distinct flat n-ary equality
 still has its generic quadratic worst case; the singleton path does not replace
 that algorithm or introduce `Hash`/`Ord` bounds.
 
