@@ -12,6 +12,7 @@ The reference is the [OWL 2 Structural Specification, second edition](https://ww
 | Axiom families | All 37 standard families, including all seven assertion kinds and all four annotation-axiom kinds | `complete_grammar.rs`, `grammar_census.rs`, `golden.rs` |
 | Annotations | Ontology/axiom annotation values and recursively annotated annotations | `complete_grammar.rs`, `structural_identity.rs` |
 | Ontology identity and changes | Anonymous/named/versioned IDs; imports, annotations and axioms in ordered patches | `serde_round_trips.rs` |
+| Cardinalities | Arbitrary-length nonnegative integers; checked normalization and reuse of already-normalized owned digit buffers | `complete_expressions.rs`, `cardinality_ownership.rs` |
 | Local arity | Protected minimum occurrence counts for Boolean expressions, enumerations, n-ary axioms, facets and ordered property lists | `complete_arities.rs`, `serde_invariants.rs` |
 | Structural identity | Unordered association equality/hash; generated permutation and duplicate-insertion laws; comparison-count budgets for singleton associations and unique recursive chains; ordered chains and assertion positions; exact literal identity | `structural_identity.rs`, `structural_identity_properties.rs`, `singleton_comparison_cost.rs`, `recursive_comparison_cost.rs`, `property_axioms.rs` |
 | Generic and borrowed values | Literals/anonymous identities propagate through class expressions, ranges, annotations, assertions and patches | `shared_rdf.rs` |
