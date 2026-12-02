@@ -10,6 +10,8 @@ use std::time::{Duration, Instant};
 type Expression = owl_structural_model::ClassExpression;
 
 const WIDTHS: [usize; 4] = [16, 64, 256, 1024];
+const SMALL_WIDTHS: [usize; 7] = [0, 1, 2, 4, 63, 64, 65];
+const SINGLETON_WIDTHS: [usize; 10] = [0, 1, 2, 4, 16, 63, 64, 65, 256, 1024];
 const DEPTHS: [usize; 4] = [0, 4, 8, 12];
 const SAMPLES: usize = 7;
 const MIN_BATCH: Duration = Duration::from_millis(10);
@@ -46,6 +48,16 @@ fn main() {
             measure_case(&case);
         }
     }
+    for width in SMALL_WIDTHS {
+        for case in small_set_cases(width) {
+            measure_case(&case);
+        }
+    }
+    for width in SINGLETON_WIDTHS {
+        for case in singleton_cases(width) {
+            measure_case(&case);
+        }
+    }
     for depth in DEPTHS {
         measure_case(&Case {
             name: "nested_union_equal",
@@ -71,6 +83,14 @@ fn smoke() {
     for case in expression_cases(4) {
         verify(&case);
     }
+    for width in SMALL_WIDTHS {
+        for case in small_set_cases(width) {
+            verify(&case);
+        }
+        for case in singleton_cases(width) {
+            verify(&case);
+        }
+    }
     verify(&Case {
         name: "nested_union_equal",
         size: 2,
@@ -80,6 +100,135 @@ fn smoke() {
     });
     assert_eq!(complement_chain(4), complement_chain(4));
     println!("structural benchmark smoke checks passed");
+}
+
+fn set_case(
+    name: &'static str,
+    size: usize,
+    left: Vec<usize>,
+    right: Vec<usize>,
+    equal: bool,
+) -> Case<OperandSet<usize>> {
+    Case {
+        name,
+        size,
+        left: OperandSet::new(left),
+        right: OperandSet::new(right),
+        equal,
+    }
+}
+
+fn small_set_cases(width: usize) -> Vec<Case<OperandSet<usize>>> {
+    // bounded: at most four flat cases, each with at most 65 occurrences.
+    let forward: Vec<_> = (0..width).collect();
+    let mut cases = vec![
+        set_case(
+            "small_set_equal_forward",
+            width,
+            forward.clone(),
+            forward.clone(),
+            true,
+        ),
+        set_case(
+            "small_set_equal_reversed",
+            width,
+            forward.clone(),
+            forward.iter().rev().copied().collect(),
+            true,
+        ),
+    ];
+    if width > 0 {
+        let mut first = forward.clone();
+        first[0] = width;
+        let mut last = forward.clone();
+        last[width - 1] = width;
+        cases.push(set_case(
+            "small_set_unequal_first",
+            width,
+            forward.clone(),
+            first,
+            false,
+        ));
+        cases.push(set_case(
+            "small_set_unequal_last",
+            width,
+            forward,
+            last,
+            false,
+        ));
+    }
+    cases
+}
+
+fn singleton_cases(width: usize) -> Vec<Case<OperandSet<usize>>> {
+    // bounded: eight flat cases, with at most 1,024 occurrences on either side.
+    // These are raw sets: OWL Boolean unions cannot have zero/one occurrences.
+    let ascending: Vec<_> = (0..width).collect();
+    let descending: Vec<_> = ascending.iter().rev().copied().collect();
+    let last = width.saturating_sub(1);
+    let equal_duplicates = vec![0; width];
+    let mut last_difference = equal_duplicates.clone();
+    if width > 0 {
+        last_difference[width - 1] = 1;
+    }
+    vec![
+        set_case(
+            "singleton_distinct_ascending",
+            width,
+            vec![last],
+            ascending.clone(),
+            width == 1,
+        ),
+        set_case(
+            "many_singleton_distinct_ascending",
+            width,
+            ascending,
+            vec![last],
+            width == 1,
+        ),
+        set_case(
+            "singleton_distinct_descending",
+            width,
+            vec![0],
+            descending.clone(),
+            width == 1,
+        ),
+        set_case(
+            "many_singleton_distinct_descending",
+            width,
+            descending,
+            vec![0],
+            width == 1,
+        ),
+        set_case(
+            "singleton_last_difference",
+            width,
+            vec![0],
+            last_difference.clone(),
+            false,
+        ),
+        set_case(
+            "many_singleton_last_difference",
+            width,
+            last_difference,
+            vec![0],
+            false,
+        ),
+        set_case(
+            "singleton_equal_duplicates",
+            width,
+            vec![0],
+            equal_duplicates.clone(),
+            width > 0,
+        ),
+        set_case(
+            "many_singleton_equal_duplicates",
+            width,
+            equal_duplicates,
+            vec![0],
+            width > 0,
+        ),
+    ]
 }
 
 fn set_cases(width: usize) -> [Case<OperandSet<usize>>; 3] {
