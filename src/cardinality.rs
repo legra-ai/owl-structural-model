@@ -13,6 +13,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 pub struct Cardinality(String);
 impl Cardinality {
     /// Parse a nonempty ASCII decimal integer without a size-dependent limit.
+    /// Already-normalized owned strings are reused, retaining their capacity.
     /// # Errors
     /// Returns a structural error for empty, signed or nondigit input.
     pub fn try_new(value: impl Into<String>) -> Result<Self, StructuralModelError> {
@@ -23,6 +24,9 @@ impl Cardinality {
                 value,
                 message: "requires nonnegative ASCII decimal digits",
             });
+        }
+        if value == "0" || !value.starts_with('0') {
+            return Ok(Self(value));
         }
         let digits = value.trim_start_matches('0');
         Ok(Self(if digits.is_empty() {
