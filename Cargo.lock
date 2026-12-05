@@ -195,7 +195,7 @@ dependencies = [
 
 [[package]]
 name = "owl-structural-model"
-version = "2.3.14"
+version = "2.3.15"
 dependencies = [
  "iri-rfc3987",
  "postcard",
