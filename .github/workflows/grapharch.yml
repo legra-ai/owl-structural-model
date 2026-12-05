@@ -25,7 +25,7 @@ jobs:
         run: python3 scripts/test_grapharch_pages.py
       - name: Install GraphArch
         id: grapharch
-        uses: EKGF/grapharch@299a53cd89b375cd356af9787b0c2cfa7dc250d6 # v0.2.48
+        uses: EKGF/grapharch@7361ac54aa6ea40579cfc9ebd2a159ffb0d67682 # v0.2.50
         with:
           mode: install
       - name: Build the documentation site
