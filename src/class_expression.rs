@@ -14,6 +14,14 @@ pub enum ObjectPropertyExpression {
 }
 impl ObjectPropertyExpression {
     /// Create a named object property expression.
+    ///
+    /// An absolute IRI has no empty default constructor:
+    ///
+    /// ```compile_fail
+    /// use iri_rfc3987::Iri;
+    /// use owl_structural_model::ObjectPropertyExpression;
+    /// let _invalid = ObjectPropertyExpression::named(Iri::<String>::default());
+    /// ```
     #[must_use]
     pub fn named(iri: Iri<String>) -> Self {
         Self::Named(iri)
