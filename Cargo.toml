@@ -35,7 +35,7 @@ doctest = true
 
 [dependencies]
 iri-rfc3987 = "=0.3.15"
-rdf-structural-model = "=0.7.11"
+rdf-structural-model = "=0.7.21"
 serde = { version = "1", features = ["derive"] }
 thiserror = "2"
 
