@@ -1,6 +1,8 @@
 """Verify the published archive includes and passes the repository test suite."""
 
+import json
 import pathlib
+import shutil
 import subprocess
 import tarfile
 import tempfile
@@ -11,6 +13,7 @@ def main():
     root = pathlib.Path(__file__).resolve().parent.parent
     manifest = tomllib.loads((root / "Cargo.toml").read_text())
     package = manifest["package"]
+    rdf_requirement = manifest["dependencies"]["rdf-structural-model"]
     stem = f"{package['name']}-{package['version']}"
     tests = subprocess.check_output(
         ["git", "ls-files", "tests/"], cwd=root, text=True
@@ -33,6 +36,26 @@ def main():
             if missing:
                 raise RuntimeError(f"Published archive omits tests: {', '.join(missing)}")
             archive.extractall(target / "unpacked", filter="data")
+
+        # Materialize the standalone consumer outside both source trees.
+        for label, source in [("checkout", root), ("archive", target / "unpacked" / stem)]:
+            fixture = source / "tests/fixtures/shared-model-consumer"
+            consumer = target / f"consumer-{label}"
+            consumer.mkdir()
+            consumer_manifest = (
+                (fixture / "consumer.toml")
+                .read_text()
+                .replace('"__OWL_ROOT__"', json.dumps(str(source)))
+                .replace('"__RDF_REQUIREMENT__"', json.dumps(rdf_requirement))
+            )
+            (consumer / "Cargo.toml").write_text(consumer_manifest)
+            shutil.copyfile(fixture / "consumer.lock", consumer / "Cargo.lock")
+            shutil.copyfile(fixture / "consumer.rs", consumer / "consumer.rs")
+            subprocess.run(
+                ["cargo", "test", "--manifest-path", str(consumer / "Cargo.toml"),
+                 "--target-dir", str(target / "consumer-build")],
+                cwd=source, check=True,
+            )
 
         # Execute from the extracted archive, with no repository test sources.
         unpacked = target / "unpacked" / stem

@@ -1,0 +1,15 @@
+[package]
+name = "owl-shared-model-consumer"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dev-dependencies]
+owl-structural-model = { path = "__OWL_ROOT__" }
+rdf-structural-model = "__RDF_REQUIREMENT__"
+iri-rfc3987 = "=0.3.20"
+
+[lib]
+path = "consumer.rs"
