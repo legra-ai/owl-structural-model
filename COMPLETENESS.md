@@ -37,3 +37,17 @@ Each model value and patch is caller-budgeted. The crate does not collect an unb
 - W3C end-to-end conformance certification and comparison against independent OWL implementations.
 
 Consumers must implement those capabilities or report their absence explicitly. Successful model construction or Serde round trips are not evidence that those operations have run. SWRL and OWLAPI-specific application services are outside the OWL 2 structural grammar.
+
+## Java OWLAPI capability inventory
+
+This inventory uses a pinned Java OWLAPI revision as a feature reference. The
+[OWL 2 specifications](https://www.w3.org/TR/owl2-overview/) govern conformance.
+
+| Java capability | Rust evidence and remaining work |
+| --- | --- |
+| Typed ontology objects and changes. [OWLOntology](https://github.com/owlcs/owlapi/blob/dee53400f3da0fe009bd50af1285b28095fa5178/api/src/main/java/org/semanticweb/owlapi/model/OWLOntology.java) | The model provides typed axioms, ontology IDs and ordered patches. [Grammar and patch tests](tests/complete_grammar.rs) and [expression tests](tests/complete_expressions.rs) exercise representation. Applying changes to stored ontologies and publishing change events require a service layer. |
+| Document loading, saving and imports closure. [OWLOntologyManager](https://github.com/owlcs/owlapi/blob/dee53400f3da0fe009bd50af1285b28095fa5178/api/src/main/java/org/semanticweb/owlapi/model/OWLOntologyManager.java) | Ontology IDs and patches provide inputs to these services. No owning service is identified in the ecosystem map. A first acceptance case should resolve a versioned import through a caller-provided resolver, handle a cycle and distinguish a missing import from a successful load. |
+| Translating axioms to RDF and reconstructing axioms from RDF. [RDFTranslator](https://github.com/owlcs/owlapi/blob/dee53400f3da0fe009bd50af1285b28095fa5178/parsers/src/main/java/org/semanticweb/owlapi/rdf/model/RDFTranslator.java), [RDFConsumer](https://github.com/owlcs/owlapi/blob/dee53400f3da0fe009bd50af1285b28095fa5178/parsers/src/main/java/org/semanticweb/owlapi/rdf/rdfxml/parser/RDFConsumer.java) | Shared OWL and RDF types provide the two representations. A mapping service needs W3C mapping fixtures in both directions. Start with a restriction and an annotated axiom, and compare RDF graphs up to blank-node isomorphism. |
+| Profile checks and violation reports. [OWL2RLProfile](https://github.com/owlcs/owlapi/blob/dee53400f3da0fe009bd50af1285b28095fa5178/api/src/main/java/org/semanticweb/owlapi/profiles/OWL2RLProfile.java) | Local shape checks have [constructor and deserialization evidence](tests/serde_invariants.rs). A profile checker must inspect ontology-wide conditions across a selected imports closure and identify the violating axiom and rule. A structurally valid but profile-invalid ontology is the first acceptance case. |
+
+See the [ecosystem map](ECOSYSTEM.md) for the reasoning and execution documentation.
