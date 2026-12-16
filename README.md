@@ -126,9 +126,11 @@ enum assembly cannot bypass their minimum occurrence counts. Unknown fields
 in semantic objects and unknown enum variants fail during deserialization.
 Caller-selected payload types enforce their own invariants.
 
-Serde encodings do not implement RDF concrete syntaxes or OWL Functional-Style
-Syntax, and do not define canonical identity bytes or a stable storage protocol.
-Postcard is a test dependency, not a runtime encoding requirement.
+Serde output mirrors the Rust types. It is not Turtle, RDF/XML or OWL
+functional syntax (dedicated codec crates handle those), not a canonical byte
+form for hashing or signing, and not a stable storage format. Postcard is used
+only in tests. [What Serde support is, and what it is not](docs/serialization.md)
+explains why.
 
 ## Shared RDF values and caller representations
 
