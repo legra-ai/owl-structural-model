@@ -34,8 +34,8 @@ harness = false
 doctest = true
 
 [dependencies]
-iri-rfc3987 = "0.3.21"
-rdf-structural-model = "0.7.30"
+iri-rfc3987 = "0.3.22"
+rdf-structural-model = "0.7.31"
 serde = { version = "1", features = ["derive"] }
 thiserror = "2"
 
@@ -45,7 +45,7 @@ proptest = { version = "1.12.0", default-features = false, features = ["std"] }
 serde_json = "1"
 
 [build-dependencies]
-rhusky = "2.0.20"
+rhusky = "2.0.21"
 
 [lints.rust]
 missing_docs = "deny"
