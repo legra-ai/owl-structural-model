@@ -7,8 +7,7 @@
 
 Typed OWL 2 structural values for Rust.
 
-For the wider OWLAPI replacement effort and the repositories that own each
-capability, see the [OWL ecosystem navigation map](ECOSYSTEM.md).
+For the related crates and the repositories that own each capability, see the [OWL ecosystem navigation map](ECOSYSTEM.md).
 
 `owl-structural-model` is a small, dependency-light model for representing
 the structural values of OWL 2: entities, class expressions, literals,
