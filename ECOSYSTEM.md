@@ -17,6 +17,7 @@ does not maintain a second task list or release-status table.
 | Reusable XSD datatype values and lexical interpretation | [xsd-datatypes](https://legra-ai.github.io/xsd-datatypes/) |
 | RDF reasoning semantics, rule catalogs, datatype recognition and shared fixtures | [rdf-reasoning](https://legra-ai.github.io/rdf-reasoning/) |
 | Datalog program representation and validation contracts | [datalog-structural-model](https://legra-ai.github.io/datalog-structural-model/) |
+| Ontology loading, import resolution and shared axiom storage | Contracts in [owl-structural-model](docs/ontology-registry.md); reference implementation in owl-ontology-pool |
 | SHACL structural values | [shacl-structural-model](https://legra-ai.github.io/shacl-structural-model/) |
 | Execution, storage boundaries and reasoning acceptance | [inference-engine](https://legra-ai.github.io/inference-engine/), its [architecture contract](https://github.com/legra-ai/inference-engine/blob/main/docs/adr/0001-datalog-kernel-storage-and-graph-scope.md) and [conformance guide](https://github.com/legra-ai/inference-engine/blob/main/docs/conformance.md) |
 
@@ -29,8 +30,9 @@ are separate capabilities; each needs its own acceptance evidence.
 
 A complete ontology toolkit also needs document loading and serialization,
 OWL-to-RDF mapping, import resolution, ontology management, ontology-wide
-validation, explanations and editor-facing operations. This map does not assign
-unimplemented services to the structural model. As those services gain an owning
+validation, explanations and editor-facing operations. Import resolution and
+ontology management are specified as traits in the structural model and
+implemented elsewhere; the other services are not assigned to it. As those services gain an owning
 repository and a design, link their authoritative documentation here. A future
 editor should compose those APIs rather than introduce another ontology model.
 

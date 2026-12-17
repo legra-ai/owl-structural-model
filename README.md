@@ -67,9 +67,18 @@ The crate keeps the structural layer explicit:
   those properties with a class expression; it does not execute key reasoning.
 - `OntologyId` represents anonymous, named, and versioned ontology identity.
 - `OntologyPatch` represents a non-empty ordered sequence of changes to one ontology.
+- `OntologyRegistry`, `OntologyPool`, `OntologyPin` and `OntologyLoader` define
+  the asynchronous contracts for import resolution and shared, evictable axiom
+  storage. Axioms flow as streams with back-pressure; no contract requires an
+  ontology in memory. `ImportGraphBuilder` condenses an imports closure, cycles
+  included, into components in dependency order. Each pool defines its own
+  content identity. The crate defines these contracts only; see
+  [the registry design](docs/ontology-registry.md).
 
 It does not parse files, perform I/O, access a graph store, run a reasoner,
-or choose an application-specific profile. A caller can stream a document as
+or choose an application-specific profile. Its registry and pool traits
+describe loading and storage without implementing them; implementations live
+in `owl-ontology-pool` and in applications. A caller can stream a document as
 individual axioms and retain only the bounded structural values it needs.
 
 The structural layer is shared vocabulary for editors and reasoner adapters.
