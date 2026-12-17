@@ -27,6 +27,7 @@ mod patch;
 mod property_axiom;
 mod property_chain;
 mod property_schema;
+mod registry;
 mod vocabulary;
 
 pub use annotation::{Annotation, AnnotationSubject, AnnotationValue, AxiomAnnotations};
@@ -45,6 +46,13 @@ pub use operands::OperandList;
 pub use patch::{OntologyPatch, OntologyPatchOperation};
 pub use property_chain::{ObjectPropertyChain, SubObjectPropertyExpression};
 pub use rdf_structural_model::{BlankNodeId, Literal as OwlLiteral};
+pub use registry::{
+    Admission, ContentOf, DocumentLocation, DocumentSource, DocumentSyntax, ImportComponent,
+    ImportGraph, ImportGraphBuilder, ImportGraphError, ImportIri, LoaderErrorOf, OntologyHandle,
+    OntologyHeader, OntologyLoader, OntologyPin, OntologyPool, OntologyRegistry, OntologyVariant,
+    OpenedDocument, PoolAxiomsOf, RegistryDiagnostic, RegistryError, RegistryErrorOf,
+    RegistryResult, Residency, Resolution,
+};
 pub use vocabulary::{
     BuiltInEntity, ConstrainingFacet, OwlDatatype, ReservedAnnotationProperty, VocabularyTerm,
 };
