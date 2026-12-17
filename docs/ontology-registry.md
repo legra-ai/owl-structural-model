@@ -1,6 +1,15 @@
 # Ontology registry and ontology pool (design proposal)
 
-Status: **proposal for owner review**. Nothing here is implemented. The trait
+Status: **proposal for owner review**. Nothing here is implemented.
+
+Decided by the owner (2026-12-17):
+
+- **Send futures.** Every trait future is `Send` (see "Why not plain `async fn`
+  in the trait").
+- **Content identity is an associated type of the pool**, with a stated
+  contract (see `OntologyPool::ContentId`).
+
+Everything else is a proposal; the open questions at the end are pending. The trait
 and type signatures below were compile-checked as Rust 2024 in a scratch crate
 outside this repository.
 
@@ -39,7 +48,7 @@ consumer pulls one at a time.
 | --- | --- | --- |
 | Scope | One session's view | Every session's memory |
 | Owns | Import resolution, version choice, import graph | Axiom storage, deduplication, eviction, reload |
-| Identity | `OntologyId` (IRI + optional version IRI), `ImportIri` | `ContentId` (content hash) |
+| Identity | `OntologyId` (IRI + optional version IRI), `ImportIri` | `OntologyPool::ContentId` (pool-defined) |
 | Varies by | Catalogs, editor state, pinned versions | Memory budget, storage backend |
 
 Two sessions may resolve the same import IRI to *different* documents (one has
@@ -61,6 +70,10 @@ global pool, singleton, `OnceLock` or `lazy_static`.
 The traits are the whole contract: a third party must be able to write a
 registry, pool or loader from this document and the rustdoc alone.
 
+The Legra pool is implemented **alongside** the reference pool, not after it, so
+that the traits are proven against Legra's content-addressed blocks before they
+stabilize.
+
 This crate stays dependency-light. The proposal adds exactly one dependency,
 `futures-core` (for `Stream`). It adds no async runtime, no I/O, no clock and no
 hashing implementation. `std::time::Duration` appears only as a value in an
@@ -72,15 +85,6 @@ All identifiers are newtypes with construction on the type. None of them is a
 `String`.
 
 ```rust
-/// Digest of an ontology document's axiom content. The pool decides the hash
-/// function (BLAKE3-256 is recommended); the model only carries the bytes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct ContentId([u8; 32]);
-impl ContentId {
-    pub const fn from_digest(digest: [u8; 32]) -> Self;
-    pub const fn digest(&self) -> &[u8; 32];
-}   // + Display (lowercase hex)
-
 /// The IRI an `Import(...)` directive names: an ontology IRI or a version IRI.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ImportIri(Iri<String>);
@@ -112,12 +116,13 @@ impl OntologyHeader {
 }
 
 /// The stub. Always valid, whether or not the axioms are resident. Cheap to
-/// clone; carries everything needed to reload and verify.
+/// clone; carries everything needed to reload. `C` is the pool's `ContentId`.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct OntologyHandle { id: OntologyId, content: ContentId, source: DocumentSource }
-impl OntologyHandle {
+pub struct OntologyHandle<C> { id: OntologyId, content: C, source: DocumentSource }
+impl<C> OntologyHandle<C> {
+    pub fn new(id: OntologyId, content: C, source: DocumentSource) -> Self;
     pub fn id(&self) -> &OntologyId;
-    pub fn content(&self) -> ContentId;
+    pub fn content(&self) -> &C;
     pub fn source(&self) -> &DocumentSource;
 }
 
@@ -133,18 +138,18 @@ anonymous ontology can be a root but can never be the target of an import.
 ```rust
 /// A strongly connected component of the import graph. A single member with no
 /// self-import is an ordinary acyclic node; more than one member is a cycle.
-pub struct ImportComponent { members: Vec<OntologyHandle> }
-impl ImportComponent {
-    pub fn members(&self) -> impl ExactSizeIterator<Item = &OntologyHandle>;
+pub struct ImportComponent<C> { members: Vec<OntologyHandle<C>> }
+impl<C> ImportComponent<C> {
+    pub fn members(&self) -> impl ExactSizeIterator<Item = &OntologyHandle<C>>;
     pub fn is_cycle(&self) -> bool;
 }
 
 /// The resolved import closure of one root, condensed into components.
-pub struct ImportGraph { root: OntologyHandle, components: Vec<ImportComponent> }
-impl ImportGraph {
-    pub fn root(&self) -> &OntologyHandle;
+pub struct ImportGraph<C> { root: OntologyHandle<C>, components: Vec<ImportComponent<C>> }
+impl<C> ImportGraph<C> {
+    pub fn root(&self) -> &OntologyHandle<C>;
     /// Imported components before their importers; the root's component last.
-    pub fn components_in_dependency_order(&self) -> impl ExactSizeIterator<Item = &ImportComponent>;
+    pub fn components_in_dependency_order(&self) -> impl ExactSizeIterator<Item = &ImportComponent<C>>;
 }
 ```
 
@@ -160,15 +165,16 @@ questions).
 ```rust
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
-pub enum RegistryError<E> {
+pub enum RegistryError<E, C> {
     /// The loader failed; `E` is the loader's own typed error.
     Loader(#[source] E),
     /// No document could be located for an import.
     ImportNotFound { importer: OntologyId, import: ImportIri },
-    /// A reload produced different content than the stub recorded.
-    ContentChanged { source_doc: DocumentSource, expected: ContentId, found: ContentId },
+    /// A reload produced different content than the stub recorded. Raised by
+    /// the pool, which owns reload verification.
+    ContentChanged { source_doc: DocumentSource, expected: C, found: C },
     /// The pool reloaded one ontology so often that the run cannot progress.
-    Thrashing { ontology: OntologyId, content: ContentId, reloads: u32,
+    Thrashing { ontology: OntologyId, content: C, reloads: u32,
                 window: Duration, load_time: Duration },
 }
 ```
@@ -178,12 +184,22 @@ the acceptance case COMPLETENESS.md already names.
 
 ## Traits
 
-All three traits are `Send + Sync` and every returned future is `Send`. This
-lets the reference implementation and Legra's run work on a multi-threaded
-executor (Tokio) without boxing. A single-threaded implementation pays nothing
-extra in practice. Traits use return-position `impl Future` (stable since Rust
-1.75), so they are not `dyn`-compatible; callers that need dynamic dispatch can
-wrap a concrete type.
+All three traits are `Send + Sync` and every returned future is `Send`
+(**decided**). The trait declarations spell this out as
+`-> impl Future<Output = ..> + Send`. Implementors may still write plain
+`async fn` in their `impl` blocks; the compiler checks that each body's future
+is `Send`. Return-position `impl Future` is not `dyn`-compatible; callers that
+need dynamic dispatch can wrap a concrete type.
+
+### Why not plain `async fn` in the trait
+
+- A public trait with `async fn` gives callers no `Send` guarantee: generic code
+  cannot spawn the future on a multi-threaded executor (rustc warns about this
+  with `async_fn_in_trait`).
+- `trait_variant::make` would generate the `Send` variant, but adds a
+  proc-macro dependency to a crate that must stay dependency-light.
+- Return-type notation (`R::resolve(..): Send`) would push the bound onto every
+  caller's `where` clause instead of stating it once in the trait.
 
 ### OntologyLoader: bytes and syntax
 
@@ -219,38 +235,64 @@ need two passes over the bytes, never a materialized body.
 
 ```rust
 pub trait OntologyPool: Send + Sync {
-    type Axioms<'p, E>: Stream<Item = Result<Axiom, RegistryError<E>>> + Send + Unpin + 'p
+    /// DECIDED (owner, 2026-12-17). Contract: equal values guarantee identical
+    /// axiom content; this is the pool's deduplication key.
+    type ContentId: Clone + Eq + Hash + Debug + Send + Sync + 'static;
+
+    type Axioms<'p, E>: Stream<Item = Result<Axiom, RegistryError<E, Self::ContentId>>> + Send + Unpin + 'p
     where Self: 'p, E: 'p;
 
     /// Load a document (or find it already present by content) and return its
     /// stub plus header. Admitting identical content twice returns equal handles
     /// and stores the axioms once.
     fn admit<L: OntologyLoader>(&self, loader: &L, source: DocumentSource)
-        -> impl Future<Output = Result<(OntologyHandle, OntologyHeader), RegistryError<L::Error>>> + Send;
+        -> impl Future<Output = Result<(OntologyHandle<Self::ContentId>, OntologyHeader),
+                                       RegistryError<L::Error, Self::ContentId>>> + Send;
 
-    /// Stream the axioms behind a handle, reloading through `loader` if they
-    /// were evicted. The stream is pulled; nothing is buffered beyond what the
-    /// implementation's own storage needs.
-    fn axioms<'p, L: OntologyLoader>(&'p self, loader: &'p L, handle: &'p OntologyHandle)
-        -> impl Future<Output = Result<Self::Axioms<'p, L::Error>, RegistryError<L::Error>>> + Send;
+    /// Stream the axioms behind a handle, reloading through `loader` and
+    /// verifying the content if they were evicted.
+    fn axioms<'p, L: OntologyLoader>(&'p self, loader: &'p L, handle: &'p OntologyHandle<Self::ContentId>)
+        -> impl Future<Output = Result<Self::Axioms<'p, L::Error>,
+                                       RegistryError<L::Error, Self::ContentId>>> + Send;
 
     /// A snapshot; it may change immediately after it is read.
-    fn residency(&self, handle: &OntologyHandle) -> Residency;
+    fn residency(&self, handle: &OntologyHandle<Self::ContentId>) -> Residency;
 
-    /// The caller no longer needs this handle. When no registry holds it, the
-    /// pool may drop even the stub.
-    fn release(&self, handle: &OntologyHandle);
+    /// The caller no longer needs this handle. (Recommended to become a Drop
+    /// guard; see open questions.)
+    fn release(&self, handle: &OntologyHandle<Self::ContentId>);
 }
 ```
 
+**Why the identity belongs to the pool (decided).** Pools store content in
+different ways, and the natural identity differs with them:
+
+- The reference pool (`owl-ontology-pool`) hashes document bytes and uses a
+  BLAKE3-256 newtype, `DocumentDigest`.
+- Legra stores an ontology as a graph spread over many content-addressed
+  blocks. Its natural identity is a commit or graph-root reference. Block CIDs
+  deduplicate only within one workspace, so a fixed hash of document bytes
+  cannot be Legra's key.
+
+A fixed `[u8; 32]` in this crate would force one of the two to fake its
+identity. Only the contract is fixed: equal `ContentId`s mean identical axiom
+content. Because the pool defines the identity, it also verifies reloads and
+raises `ContentChanged`.
+
 The loader is passed per call rather than stored in the pool because different
 registries resolve through different loaders while sharing one pool. Reload
-verifies the reloaded content against `handle.content()` and fails with
-`ContentChanged` rather than silently serving different axioms.
+verification is the pool's job: it compares the reloaded content against
+`handle.content()` and fails with `ContentChanged` rather than silently serving
+different axioms.
 
 ### OntologyRegistry: one session's view
 
 ```rust
+pub type ContentOf<R> = <<R as OntologyRegistry>::Pool as OntologyPool>::ContentId;
+pub type LoaderError<R> = <<R as OntologyRegistry>::Loader as OntologyLoader>::Error;
+pub type RegistryErrorOf<R> = RegistryError<LoaderError<R>, ContentOf<R>>;
+pub type PoolAxioms<'r, R> = <<R as OntologyRegistry>::Pool as OntologyPool>::Axioms<'r, LoaderError<R>>;
+
 pub trait OntologyRegistry: Send + Sync {
     type Pool: OntologyPool;
     type Loader: OntologyLoader;
@@ -261,20 +303,16 @@ pub trait OntologyRegistry: Send + Sync {
     /// Resolve the imports closure of `root` into a condensed import graph,
     /// admitting each document to the pool. Cycles are allowed.
     fn resolve(&self, root: &ImportIri)
-        -> impl Future<Output = Result<ImportGraph, RegistryError<LoaderError<Self>>>> + Send;
+        -> impl Future<Output = Result<ImportGraph<ContentOf<Self>>, RegistryErrorOf<Self>>> + Send;
 
     /// Stream one ontology's axioms (provided method: delegates to the pool).
-    fn axioms<'r>(&'r self, handle: &'r OntologyHandle)
-        -> impl Future<Output = Result<PoolAxioms<'r, Self>, RegistryError<LoaderError<Self>>>> + Send
+    fn axioms<'r>(&'r self, handle: &'r OntologyHandle<ContentOf<Self>>)
+        -> impl Future<Output = Result<PoolAxioms<'r, Self>, RegistryErrorOf<Self>>> + Send
     {
         self.pool().axioms(self.loader(), handle)
     }
 }
-// LoaderError<R> = <R::Loader as OntologyLoader>::Error
-// PoolAxioms<'r, R> = <R::Pool as OntologyPool>::Axioms<'r, LoaderError<R>>
 ```
-
-(The two aliases are written out in full in the compiled signatures.)
 
 ## Lifecycle
 
@@ -282,15 +320,15 @@ pub trait OntologyRegistry: Send + Sync {
    to the pool, reads the header's imports and repeats for each import it has
    not seen. It records edges by handle and condenses the result into an
    `ImportGraph`. Only headers are read in full; bodies are streamed into the
-   pool's own storage during `admit`, so the pool can compute the `ContentId`.
-2. **Load.** `admit` makes content resident. If the `ContentId` is already in
+   pool's own storage during `admit`, so the pool can derive its `ContentId`.
+2. **Load.** `admit` makes content resident. If the pool's `ContentId` is already in
    the pool (another registry loaded the same bytes), nothing is stored twice.
 3. **Stream.** Consumers call `axioms(handle)` and pull. Back-pressure is the
    stream's: the next axiom is produced only when the consumer asks.
 4. **Evict.** The pool may evict any ontology that has no active stream. The
    handle stays valid; `residency` reports `Evicted`.
 5. **Reload.** The next `axioms(handle)` reopens `handle.source()` through the
-   caller's loader, re-derives the content hash and checks it.
+   caller's loader; the pool re-derives its `ContentId` and checks it.
 
 ### Stub summaries (extension point only)
 
@@ -364,36 +402,33 @@ of a run that never ends.
 - Any implementation: pool storage, eviction policy, catalogs, codecs, hashing.
 - Writing ontologies back, applying `OntologyPatch` to stored ontologies, change
   events and undo. These are a later layer on top of the registry.
-- Canonical content hashing rules (which bytes are hashed). The pool owns them;
-  the model only carries the digest.
+- What a `ContentId` is made of. Each pool defines it under the stated contract.
 - OWL semantics: profile checks, reasoning, RDF mapping.
 - Network policy, authentication, caching headers.
 - Dynamic dispatch (`dyn OntologyRegistry`).
 
 ## Open questions for the owner
 
-1. **Content hash basis.** Is `ContentId` the hash of the document bytes, or of
-   a canonical encoding of the axioms? Bytes are cheaper; axioms make two
-   syntaxes of the same ontology share memory. Fixed 32-byte digest acceptable?
-2. **Import graph builder in this crate?** The SCC condensation is pure. Shipping
-   one `ImportGraph::builder()` here avoids every implementation rewriting it,
-   at the cost of more code in a "values only" crate.
-3. **Loader error generic vs boxed.** `RegistryError<E>` keeps loader errors
-   typed but makes every signature carry `E`. Alternative: a closed
-   `LoaderError` enum in this crate. The draft chooses the generic.
-4. **Release semantics.** Explicit `release(&handle)` versus a guard type whose
-   `Drop` releases. A guard is harder to misuse but makes `OntologyHandle` no
-   longer a plain value.
-5. **Order inside a cycle.** Should the contract mandate an order (for example
-   by `OntologyId`) or only require determinism?
-6. **Thrash constants.** Confirm "1000 reloads in 5 s" as the illustrative
-   scale, and the rule shape: count threshold scaled by load time over a fixed
-   window, or "reload time exceeds a fraction of wall time".
-7. **Version resolution policy.** When an import names an ontology IRI and
-   several versions are available, is "the registry's pinned version, else the
-   loader's choice" right, or must the registry always pin explicitly?
-8. **Anonymous roots.** Is it acceptable that anonymous ontologies can be roots
-   but never import targets (matching OWL 2), with no extra key type?
+Each question carries a recommended answer. All are pending owner approval.
+
+1. **Import graph builder in this crate?** The SCC condensation is pure.
+   *Recommended: yes*, ship one `ImportGraph` builder here so implementations
+   do not each rewrite it.
+2. **Loader error generic or closed?** *Recommended: keep the generic*
+   `RegistryError<E, C>`, so loader errors stay typed end to end.
+3. **Release semantics.** *Recommended: a guard whose `Drop` releases*,
+   instead of an explicit `release(&handle)`; harder to misuse. The handle
+   value itself stays a plain value inside the guard.
+4. **Order inside a cycle.** *Recommended: deterministic, sorted by ontology
+   IRI*, required by this contract but not by the OWL specification.
+5. **Thrash rule.** *Recommended: thrashing is reload time for one ontology
+   exceeding a fixed fraction of wall time within a window*, the window scaled
+   automatically from that ontology's measured load time; no knob. The
+   1000-reloads-in-5-s figure stays as the illustrative scale.
+6. **Version resolution.** *Recommended: the registry must always pin a
+   version*; the loader never chooses silently among several.
+7. **Anonymous ontologies.** *Recommended: yes*, roots only, never import
+   targets (matching OWL 2), with no extra key type.
 
 ## Proposed wording changes (not applied)
 
@@ -406,8 +441,8 @@ In "What it provides", add after the `OntologyPatch` bullet:
 
 > - `OntologyRegistry`, `OntologyPool` and `OntologyLoader` define the
 >   asynchronous contracts for import resolution and shared, evictable axiom
->   storage. `OntologyHandle`, `ContentId`, `ImportIri` and `ImportGraph` are
->   their value types. The crate defines these contracts only; see
+>   storage. `OntologyHandle`, `ImportIri` and `ImportGraph` are their value
+>   types; each pool defines its own content identity. The crate defines these contracts only; see
 >   [the registry design](docs/ontology-registry.md).
 
 Replace "It does not parse files, perform I/O, access a graph store, run a
@@ -422,7 +457,7 @@ reasoner, or choose an application-specific profile." with:
 
 Add a table row after "Ontology identity and changes":
 
-> | Ontology management contracts | `OntologyRegistry`, `OntologyPool`, `OntologyLoader` traits; handle, content and import-graph values. Contracts only | Trait-conformance tests in `owl-ontology-pool` |
+> | Ontology management contracts | `OntologyRegistry`, `OntologyPool`, `OntologyLoader` traits; handle, content and import-graph values. Contracts only | Trait-conformance tests in `owl-ontology-pool` and the Legra pool |
 
 In the Java OWLAPI inventory, replace the `OWLOntologyManager` row's text with:
 
