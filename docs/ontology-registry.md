@@ -237,7 +237,7 @@ need two passes over the bytes, never a materialized body.
 pub trait OntologyPool: Send + Sync {
     /// DECIDED (owner, 2026-12-17). Contract: equal values guarantee identical
     /// axiom content; this is the pool's deduplication key.
-    type ContentId: Clone + Eq + Hash + Debug + Send + Sync + 'static;
+    type ContentId: Clone + Eq + Ord + Hash + Debug + Send + Sync + 'static;
 
     type Axioms<'p, E>: Stream<Item = Result<Axiom, RegistryError<E, Self::ContentId>>> + Send + Unpin + 'p
     where Self: 'p, E: 'p;
@@ -305,7 +305,10 @@ different ways, and the natural identity differs with them:
 
 A fixed `[u8; 32]` in this crate would force one of the two to fake its
 identity. Only the contract is fixed: equal `ContentId`s mean identical axiom
-content. Because the pool defines the identity, it also verifies reloads and
+content. `Ord` is required so that `ContentId` can serve as the final
+tie-breaker when members of an import cycle are ordered (open question 4). The
+order of a `ContentId` has no meaning beyond being total and the same on every
+machine. Because the pool defines the identity, it also verifies reloads and
 raises `ContentChanged`.
 
 The loader is passed per call rather than stored in the pool because different
@@ -449,14 +452,26 @@ Each question carries a recommended answer. All are pending owner approval.
 3. **Release semantics.** *Recommended: both*, as a pin guard (`OntologyPin`)
    with explicit async `release(self)` and a synchronous `Drop` safety net;
    see "Pin release" above. The handle stays a plain value inside the guard.
-4. **Order inside a cycle.** *Recommended: deterministic, sorted by ontology
-   IRI*, required by this contract but not by the OWL specification.
+4. **Order inside a cycle.** An ontology IRI alone is not unique: two
+   versions or copies of one ontology can come from different directories,
+   either without a version IRI or with the same version IRI and different
+   content. *Recommended: deterministic order by (ontology IRI, version IRI
+   with `None` first, `ContentId`)*. This contract requires that order; the
+   OWL specification does not. `DocumentSource` or location is never a
+   tie-breaker, because it depends on the machine and would make the order
+   differ across machines and CI. This is why `ContentId` must be `Ord`.
 5. **Thrash rule.** *Recommended: thrashing is reload time for one ontology
    exceeding a fixed fraction of wall time within a window*, the window scaled
    automatically from that ontology's measured load time; no knob. The
    1000-reloads-in-5-s figure stays as the illustrative scale.
 6. **Version resolution.** *Recommended: the registry must always pin a
-   version*; the loader never chooses silently among several.
+   version*; the loader never chooses silently among several. *Also
+   recommended*: when one closure still contains two different contents or
+   versions of the same ontology IRI, `resolve` reports a typed, non-fatal
+   diagnostic (for example `RegistryDiagnostic::DivergentOntology { ontology_iri,
+   versions }` naming each `(version IRI, ContentId)`) alongside the
+   `ImportGraph`. The run continues. The caller decides whether to pin and
+   resolve again.
 7. **Anonymous ontologies.** *Recommended: yes*, roots only, never import
    targets (matching OWL 2), with no extra key type.
 
