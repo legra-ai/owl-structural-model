@@ -242,11 +242,11 @@ pub trait OntologyPool: Send + Sync {
     type Axioms<'p, E>: Stream<Item = Result<Axiom, RegistryError<E, Self::ContentId>>> + Send + Unpin + 'p
     where Self: 'p, E: 'p;
 
-    /// Load a document (or find it already present by content) and return its
-    /// stub plus header. Admitting identical content twice returns equal handles
-    /// and stores the axioms once.
+    /// Load a document (or find it already present by content) and return a
+    /// pin on its stub plus the header. Admitting identical content twice
+    /// yields pins on equal handles and stores the axioms once.
     fn admit<L: OntologyLoader>(&self, loader: &L, source: DocumentSource)
-        -> impl Future<Output = Result<(OntologyHandle<Self::ContentId>, OntologyHeader),
+        -> impl Future<Output = Result<(Self::Pin, OntologyHeader),
                                        RegistryError<L::Error, Self::ContentId>>> + Send;
 
     /// Stream the axioms behind a handle, reloading through `loader` and
@@ -258,11 +258,40 @@ pub trait OntologyPool: Send + Sync {
     /// A snapshot; it may change immediately after it is read.
     fn residency(&self, handle: &OntologyHandle<Self::ContentId>) -> Residency;
 
-    /// The caller no longer needs this handle. (Recommended to become a Drop
-    /// guard; see open questions.)
-    fn release(&self, handle: &OntologyHandle<Self::ContentId>);
+    /// Proposed (open question 3): the pin guard type.
+    type Pin: OntologyPin<Self::ContentId>;
+
+    /// Pin a handle the caller already holds. Synchronous bookkeeping only.
+    fn pin(&self, handle: &OntologyHandle<Self::ContentId>) -> Self::Pin;
+}
+
+/// Proposed (open question 3): a pin keeps a handle known to the pool.
+/// Releasing means **unpin only**, so `Drop` can always complete it.
+pub trait OntologyPin<C>: Send + Sync {
+    type Error: std::error::Error + Send + Sync + 'static;
+
+    fn handle(&self) -> &OntologyHandle<C>;
+
+    /// Explicit release: may do async work (flush stub summary facts, await
+    /// the return of eviction budget) and surfaces its errors.
+    fn release(self) -> impl Future<Output = Result<(), RegistryError<Self::Error, C>>> + Send
+    where Self: Sized;
 }
 ```
+
+**Pin release (proposed, open question 3).** A pin has two ways to end:
+
+- **`release(self)`** is the normal path. It consumes the guard, may await
+  pool work and reports errors.
+- **`Drop`** is the safety net. It does only synchronous, infallible,
+  non-blocking bookkeeping, such as an atomic pin-count decrement. It never
+  awaits, never blocks, never panics and is safe during unwinding.
+
+This works because release semantics are *unpin only*. Eviction and other
+async cleanup always run in the pool's own background work, never in `Drop`.
+The reference pool counts pins released by `Drop`. In test builds such a pin
+fails an assertion, consistent with the thrash panic in tests. In production
+the pool only counts them.
 
 **Why the identity belongs to the pool (decided).** Pools store content in
 different ways, and the natural identity differs with them:
@@ -325,7 +354,8 @@ pub trait OntologyRegistry: Send + Sync {
    the pool (another registry loaded the same bytes), nothing is stored twice.
 3. **Stream.** Consumers call `axioms(handle)` and pull. Back-pressure is the
    stream's: the next axiom is produced only when the consumer asks.
-4. **Evict.** The pool may evict any ontology that has no active stream. The
+4. **Evict.** The pool may evict, in its own background work, any ontology
+   that has no active stream. The
    handle stays valid; `residency` reports `Evicted`.
 5. **Reload.** The next `axioms(handle)` reopens `handle.source()` through the
    caller's loader; the pool re-derives its `ContentId` and checks it.
@@ -416,9 +446,9 @@ Each question carries a recommended answer. All are pending owner approval.
    do not each rewrite it.
 2. **Loader error generic or closed?** *Recommended: keep the generic*
    `RegistryError<E, C>`, so loader errors stay typed end to end.
-3. **Release semantics.** *Recommended: a guard whose `Drop` releases*,
-   instead of an explicit `release(&handle)`; harder to misuse. The handle
-   value itself stays a plain value inside the guard.
+3. **Release semantics.** *Recommended: both*, as a pin guard (`OntologyPin`)
+   with explicit async `release(self)` and a synchronous `Drop` safety net;
+   see "Pin release" above. The handle stays a plain value inside the guard.
 4. **Order inside a cycle.** *Recommended: deterministic, sorted by ontology
    IRI*, required by this contract but not by the OWL specification.
 5. **Thrash rule.** *Recommended: thrashing is reload time for one ontology
