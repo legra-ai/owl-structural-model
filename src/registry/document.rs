@@ -19,6 +19,8 @@ pub enum DocumentSyntax {
     Turtle,
     /// N-Triples.
     NTriples,
+    /// JSON-LD.
+    JsonLd,
 }
 
 /// A located document that a loader can open, and open again after eviction.

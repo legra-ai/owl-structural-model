@@ -5,9 +5,14 @@
 //! implementations live in other crates. See `docs/ontology-registry.md`.
 
 mod builder;
+mod context;
 mod diagnostic;
 mod document;
+mod entity_kinds;
 mod error;
+mod facts;
+mod failure;
+mod fingerprint;
 mod graph;
 mod handle;
 mod iris;
@@ -16,16 +21,25 @@ mod order;
 mod pool;
 mod result;
 mod session;
+mod summary;
 mod tarjan;
 
 pub use builder::ImportGraphBuilder;
+pub use context::{DeclarationContext, DeclarationLookupError, NoDeclarations};
 pub use diagnostic::{OntologyVariant, RegistryDiagnostic};
 pub use document::{DocumentSource, DocumentSyntax, OntologyHeader, OpenedDocument};
+pub use entity_kinds::EntityKinds;
 pub use error::{ImportGraphError, RegistryError};
+pub use facts::DeclarationFacts;
+pub use failure::PoolFailure;
+pub use fingerprint::{ByteDigest, DigestAlgorithm, SourceFingerprint, SourceValidator};
 pub use graph::{ImportComponent, ImportGraph, Resolution};
 pub use handle::{OntologyHandle, Residency};
 pub use iris::{DocumentLocation, ImportIri};
 pub use loader::OntologyLoader;
 pub use pool::{OntologyPin, OntologyPool};
 pub use result::{Admission, RegistryResult};
-pub use session::{ContentOf, LoaderErrorOf, OntologyRegistry, PoolAxiomsOf, RegistryErrorOf};
+pub use session::{
+    ContentOf, DeclarationsOf, LoaderErrorOf, OntologyRegistry, PoolAxiomsOf, RegistryErrorOf,
+};
+pub use summary::DocumentSummary;

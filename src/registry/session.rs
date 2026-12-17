@@ -8,6 +8,8 @@ pub type ContentOf<R> = <<R as OntologyRegistry>::Pool as OntologyPool>::Content
 pub type LoaderErrorOf<R> = <<R as OntologyRegistry>::Loader as OntologyLoader>::Error;
 /// The error of a registry's operations.
 pub type RegistryErrorOf<R> = RegistryError<LoaderErrorOf<R>, ContentOf<R>>;
+/// The declaration context of a registry's pool.
+pub type DeclarationsOf<R> = <<R as OntologyRegistry>::Pool as OntologyPool>::Declarations;
 /// The axiom stream a registry returns.
 pub type PoolAxiomsOf<'r, R> =
     <<R as OntologyRegistry>::Pool as OntologyPool>::Axioms<'r, LoaderErrorOf<R>>;
@@ -33,16 +35,37 @@ pub trait OntologyRegistry: Send + Sync {
     /// Resolve the imports closure of `root`, admitting each document to the
     /// pool, and condense it with
     /// [`ImportGraphBuilder`](super::ImportGraphBuilder). Cycles are allowed.
+    /// A root that locates to nothing is [`RegistryError::RootNotFound`]; an
+    /// import that does is [`RegistryError::ImportNotFound`].
     fn resolve(
         &self,
         root: &ImportIri,
     ) -> impl Future<Output = Result<Resolution<ContentOf<Self>>, RegistryErrorOf<Self>>> + Send;
 
-    /// Stream one ontology's axioms through the pool.
+    /// The declaration context of a resolved ontology: the pool's
+    /// [`declarations`](OntologyPool::declarations) over the stubs of its
+    /// imports closure, excluding itself.
+    ///
+    /// # Errors
+    ///
+    /// [`RegistryError::NotResolved`] when no resolution of this registry
+    /// produced `handle`.
+    fn declarations(
+        &self,
+        handle: &OntologyHandle<ContentOf<Self>>,
+    ) -> Result<DeclarationsOf<Self>, RegistryErrorOf<Self>>;
+
+    /// Stream one ontology's axioms through the pool, decoded under its
+    /// declaration context.
     fn axioms<'r>(
         &'r self,
         handle: &'r OntologyHandle<ContentOf<Self>>,
     ) -> impl Future<Output = Result<PoolAxiomsOf<'r, Self>, RegistryErrorOf<Self>>> + Send {
-        self.pool().axioms(self.loader(), handle)
+        let declarations = self.declarations(handle);
+        async move {
+            self.pool()
+                .axioms(self.loader(), handle, declarations?)
+                .await
+        }
     }
 }

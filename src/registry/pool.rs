@@ -5,17 +5,18 @@ use std::{fmt::Debug, hash::Hash};
 use futures_core::Stream;
 
 use super::{
-    Admission, DocumentSource, OntologyHandle, OntologyLoader, RegistryError, RegistryResult,
-    Residency,
+    Admission, DeclarationContext, DocumentSource, OntologyHandle, OntologyLoader, RegistryError,
+    RegistryResult, Residency,
 };
 use crate::Axiom;
 
 /// Holds axioms for every registry in a process, at most once per content.
 ///
 /// Passed explicitly to each registry; never global. Eviction leaves the
-/// [`OntologyHandle`] stub valid, and the next read reloads through the
-/// caller's loader. Eviction and other cleanup run in the pool's own
-/// background work.
+/// [`OntologyHandle`] stub valid, with its
+/// [`DeclarationFacts`](super::DeclarationFacts), and the next read reloads
+/// through the caller's loader. Eviction and other cleanup run in the pool's
+/// own background work.
 pub trait OntologyPool: Send + Sync {
     /// The pool's deduplication key: equal values guarantee identical axiom
     /// content. `Ord` makes it the final, machine-independent tie-breaker
@@ -34,22 +35,38 @@ pub trait OntologyPool: Send + Sync {
     /// Keeps a handle known to the pool until released.
     type Pin: OntologyPin<Self::ContentId>;
 
-    /// Load a document, or find it already present by content, and pin it.
-    /// Admitting identical content twice stores the axioms once.
+    /// The declarations of a set of stubs, answered from their summary
+    /// facts. Cheap to clone; owned by the axiom streams it serves.
+    type Declarations: DeclarationContext + Clone + 'static;
+
+    /// Admit a document and pin it: fingerprint it, find it already present
+    /// by fingerprint without decoding, or record its stub from the
+    /// loader's [`summarize`](OntologyLoader::summarize). Admitting
+    /// identical content twice stores it once. Whether the axioms are
+    /// decoded now or on first read is the pool's choice.
     fn admit<L: OntologyLoader>(
         &self,
         loader: &L,
         source: DocumentSource,
     ) -> impl Future<Output = RegistryResult<Admission<Self::Pin>, L::Error, Self::ContentId>> + Send;
 
-    /// Stream the axioms behind a handle. When they were evicted, the pool
-    /// reloads them through `loader` and fails with
-    /// [`RegistryError::ContentChanged`] if the content differs, or with
-    /// [`RegistryError::Thrashing`] if reloads dominate.
+    /// The declaration context over `scope`: the union of the summary facts
+    /// of its stubs. Never loads or reloads axioms.
+    fn declarations<'h>(
+        &self,
+        scope: impl IntoIterator<Item = &'h OntologyHandle<Self::ContentId>>,
+    ) -> Self::Declarations;
+
+    /// Stream the axioms behind a handle, decoded under `declarations`.
+    /// When they are not resident, the pool loads them through `loader` and
+    /// fails with [`RegistryError::ContentChanged`] if the content differs
+    /// from the stub's, or with [`RegistryError::Thrashing`] if reloads
+    /// dominate.
     fn axioms<'p, L: OntologyLoader>(
         &'p self,
         loader: &'p L,
         handle: &'p OntologyHandle<Self::ContentId>,
+        declarations: Self::Declarations,
     ) -> impl Future<Output = RegistryResult<Self::Axioms<'p, L::Error>, L::Error, Self::ContentId>> + Send;
 
     /// Whether the axioms are in memory right now.
@@ -73,8 +90,10 @@ pub trait OntologyPin<C>: Send + Sync {
     fn handle(&self) -> &OntologyHandle<C>;
 
     /// Unpin, doing any asynchronous work (flushing stub facts, awaiting the
-    /// return of eviction budget) and reporting its errors.
-    fn release(self) -> impl Future<Output = RegistryResult<(), Self::Error, C>> + Send
+    /// return of eviction budget) and reporting its own typed error. A
+    /// registry generic over its pool surfaces it as
+    /// [`RegistryError::Pool`](super::RegistryError::Pool).
+    fn release(self) -> impl Future<Output = Result<(), Self::Error>> + Send
     where
         Self: Sized;
 }

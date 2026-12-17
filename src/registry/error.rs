@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use super::{DocumentSource, ImportIri};
+use super::{DocumentSource, ImportIri, PoolFailure};
 use crate::OntologyId;
 
 /// Why an import graph could not be built.
@@ -20,14 +20,25 @@ pub enum ImportGraphError {
 
 /// Why a registry or pool operation failed.
 ///
-/// `E` is the loader's or pin's own error; `C` is the pool's content identity.
+/// `E` is the loader's own error; `C` is the pool's content identity. The
+/// pool's own failures, which a generic registry cannot name, are boxed in
+/// [`RegistryError::Pool`].
 /// Large fields are boxed so results stay small.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum RegistryError<E, C> {
-    /// The loader or pin failed.
+    /// The loader failed.
     #[error("ontology source failed: {0}")]
     Source(#[source] E),
+    /// The pool failed outside the loader, for example releasing a pin.
+    #[error("ontology pool failed: {0}")]
+    Pool(#[source] PoolFailure),
+    /// No document could be located for the root of a resolution.
+    #[error("no document for root {root}")]
+    RootNotFound {
+        /// The root that resolved to nothing.
+        root: Box<ImportIri>,
+    },
     /// No document could be located for an import.
     #[error("no document for import {import} of {importer:?}")]
     ImportNotFound {
@@ -39,6 +50,13 @@ pub enum RegistryError<E, C> {
     /// The import graph could not be built.
     #[error(transparent)]
     ImportGraph(#[from] ImportGraphError),
+    /// The handle was not produced by this registry's resolutions, so its
+    /// imports closure, and with it its declaration context, is unknown.
+    #[error("{ontology:?} was not resolved by this registry")]
+    NotResolved {
+        /// The unknown ontology.
+        ontology: Box<OntologyId>,
+    },
     /// A reload produced different content than the stub recorded.
     #[error("content of {} changed on reload: expected {expected:?}, found {found:?}", source_doc.location())]
     ContentChanged {
@@ -64,4 +82,13 @@ pub enum RegistryError<E, C> {
         /// The ontology's most recent measured load time.
         load_time: Duration,
     },
+}
+
+impl<E, C> RegistryError<E, C> {
+    /// Surface a pool's own error, such as a failed
+    /// [`OntologyPin::release`](super::OntologyPin::release).
+    #[must_use]
+    pub fn pool(error: impl std::error::Error + Send + Sync + 'static) -> Self {
+        Self::Pool(PoolFailure::new(error))
+    }
 }
