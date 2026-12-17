@@ -47,11 +47,13 @@ pub use patch::{OntologyPatch, OntologyPatchOperation};
 pub use property_chain::{ObjectPropertyChain, SubObjectPropertyExpression};
 pub use rdf_structural_model::{BlankNodeId, Literal as OwlLiteral};
 pub use registry::{
-    Admission, ContentOf, DocumentLocation, DocumentSource, DocumentSyntax, ImportComponent,
-    ImportGraph, ImportGraphBuilder, ImportGraphError, ImportIri, LoaderErrorOf, OntologyHandle,
-    OntologyHeader, OntologyLoader, OntologyPin, OntologyPool, OntologyRegistry, OntologyVariant,
-    OpenedDocument, PoolAxiomsOf, RegistryDiagnostic, RegistryError, RegistryErrorOf,
-    RegistryResult, Residency, Resolution,
+    Admission, ByteDigest, ContentOf, DeclarationContext, DeclarationFacts, DeclarationLookupError,
+    DeclarationsOf, DigestAlgorithm, DocumentLocation, DocumentSource, DocumentSummary,
+    DocumentSyntax, EntityKinds, ImportComponent, ImportGraph, ImportGraphBuilder,
+    ImportGraphError, ImportIri, LoaderErrorOf, NoDeclarations, OntologyHandle, OntologyHeader,
+    OntologyLoader, OntologyPin, OntologyPool, OntologyRegistry, OntologyVariant, OpenedDocument,
+    PoolAxiomsOf, PoolFailure, RegistryDiagnostic, RegistryError, RegistryErrorOf, RegistryResult,
+    Residency, Resolution, SourceFingerprint, SourceValidator,
 };
 pub use vocabulary::{
     BuiltInEntity, ConstrainingFacet, OwlDatatype, ReservedAnnotationProperty, VocabularyTerm,

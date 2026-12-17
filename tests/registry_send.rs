@@ -17,10 +17,11 @@ use std::{
 use futures_core::Stream;
 use iri_rfc3987::Iri;
 use owl_structural_model::{
-    Admission, Axiom, DocumentLocation, DocumentSource, DocumentSyntax, ImportGraphBuilder,
-    ImportIri, OntologyHandle, OntologyHeader, OntologyId, OntologyLoader, OntologyPin,
-    OntologyPool, OntologyRegistry, OpenedDocument, RegistryErrorOf, RegistryResult, Residency,
-    Resolution,
+    Admission, Axiom, ByteDigest, DeclarationContext, DeclarationFacts, DeclarationsOf,
+    DigestAlgorithm, DocumentLocation, DocumentSource, DocumentSummary, DocumentSyntax,
+    ImportGraphBuilder, ImportIri, NoDeclarations, OntologyHandle, OntologyHeader, OntologyId,
+    OntologyLoader, OntologyPin, OntologyPool, OntologyRegistry, OpenedDocument, RegistryError,
+    RegistryErrorOf, RegistryResult, Residency, Resolution, SourceFingerprint,
 };
 
 struct NoAxioms<E>(PhantomData<fn() -> E>);
@@ -47,33 +48,53 @@ fn handle() -> OntologyHandle<u64> {
     OntologyHandle::new(id, 1, source())
 }
 
+fn header() -> OntologyHeader {
+    OntologyHeader::new(handle().id().clone(), Vec::new())
+}
+
 struct EmptyLoader;
 
 impl OntologyLoader for EmptyLoader {
     type Error = Infallible;
-    type Axioms = NoAxioms<Infallible>;
+    type Axioms<D: DeclarationContext + 'static> = NoAxioms<Infallible>;
 
     async fn locate(&self, _: &ImportIri) -> Result<Option<DocumentSource>, Infallible> {
         Ok(Some(source()))
     }
 
-    async fn open(&self, _: &DocumentSource) -> Result<OpenedDocument<Self::Axioms>, Infallible> {
-        let header = OntologyHeader::new(handle().id().clone(), Vec::new());
-        Ok(OpenedDocument::new(header, NoAxioms(PhantomData)))
+    async fn fingerprint(&self, _: &DocumentSource) -> Result<SourceFingerprint, Infallible> {
+        Ok(ByteDigest::new(DigestAlgorithm::Blake3, [7; 32]).into())
+    }
+
+    async fn summarize(&self, _: &DocumentSource) -> Result<DocumentSummary, Infallible> {
+        Ok(DocumentSummary::new(header(), DeclarationFacts::new()))
+    }
+
+    async fn open<D: DeclarationContext + 'static>(
+        &self,
+        _: &DocumentSource,
+        declarations: D,
+    ) -> Result<OpenedDocument<Self::Axioms<D>>, Infallible> {
+        let _ = declarations;
+        Ok(OpenedDocument::new(header(), NoAxioms(PhantomData)))
     }
 }
 
-struct CountingPin(OntologyHandle<u64>);
+#[derive(Debug, thiserror::Error)]
+#[error("budget ledger unavailable")]
+struct LedgerUnavailable;
 
-impl OntologyPin<u64> for CountingPin {
-    type Error = Infallible;
+struct FailingPin(OntologyHandle<u64>);
+
+impl OntologyPin<u64> for FailingPin {
+    type Error = LedgerUnavailable;
 
     fn handle(&self) -> &OntologyHandle<u64> {
         &self.0
     }
 
-    async fn release(self) -> RegistryResult<(), Infallible, u64> {
-        Ok(())
+    async fn release(self) -> Result<(), LedgerUnavailable> {
+        Err(LedgerUnavailable)
     }
 }
 
@@ -82,24 +103,41 @@ struct MemoryPool;
 impl OntologyPool for MemoryPool {
     type ContentId = u64;
     type Axioms<'p, E>
-        = NoAxioms<owl_structural_model::RegistryError<E, u64>>
+        = NoAxioms<RegistryError<E, u64>>
     where
         E: 'p;
-    type Pin = CountingPin;
+    type Pin = FailingPin;
+    type Declarations = NoDeclarations;
 
     async fn admit<L: OntologyLoader>(
         &self,
-        _: &L,
-        _: DocumentSource,
-    ) -> RegistryResult<Admission<CountingPin>, L::Error, u64> {
-        let header = OntologyHeader::new(handle().id().clone(), Vec::new());
-        Ok(Admission::new(CountingPin(handle()), header))
+        loader: &L,
+        source: DocumentSource,
+    ) -> RegistryResult<Admission<FailingPin>, L::Error, u64> {
+        loader
+            .fingerprint(&source)
+            .await
+            .map_err(RegistryError::Source)?;
+        let (header, _) = loader
+            .summarize(&source)
+            .await
+            .map_err(RegistryError::Source)?
+            .into_parts();
+        Ok(Admission::new(FailingPin(handle()), header))
+    }
+
+    fn declarations<'h>(
+        &self,
+        _: impl IntoIterator<Item = &'h OntologyHandle<u64>>,
+    ) -> NoDeclarations {
+        NoDeclarations
     }
 
     async fn axioms<'p, L: OntologyLoader>(
         &'p self,
         _: &'p L,
         _: &'p OntologyHandle<u64>,
+        _: NoDeclarations,
     ) -> RegistryResult<Self::Axioms<'p, L::Error>, L::Error, u64> {
         Ok(NoAxioms(PhantomData))
     }
@@ -108,8 +146,8 @@ impl OntologyPool for MemoryPool {
         Residency::Resident
     }
 
-    fn pin(&self, handle: &OntologyHandle<u64>) -> CountingPin {
-        CountingPin(handle.clone())
+    fn pin(&self, handle: &OntologyHandle<u64>) -> FailingPin {
+        FailingPin(handle.clone())
     }
 }
 
@@ -130,8 +168,30 @@ impl OntologyRegistry for Session {
         &self.loader
     }
 
-    async fn resolve(&self, _: &ImportIri) -> Result<Resolution<u64>, RegistryErrorOf<Self>> {
-        Ok(ImportGraphBuilder::new(&handle()).build())
+    async fn resolve(&self, root: &ImportIri) -> Result<Resolution<u64>, RegistryErrorOf<Self>> {
+        if root.iri().as_str().ends_with("missing") {
+            return Err(RegistryError::RootNotFound {
+                root: Box::new(root.clone()),
+            });
+        }
+        let admission = self.pool.admit(&self.loader, source()).await?;
+        let (pin, _) = admission.into_parts();
+        let resolution = ImportGraphBuilder::new(pin.handle()).build();
+        pin.release().await.map_err(RegistryError::pool)?;
+        Ok(resolution)
+    }
+
+    fn declarations(
+        &self,
+        handle: &OntologyHandle<u64>,
+    ) -> Result<DeclarationsOf<Self>, RegistryErrorOf<Self>> {
+        if handle == &self::handle() {
+            Ok(self.pool.declarations([]))
+        } else {
+            Err(RegistryError::NotResolved {
+                ontology: Box::new(handle.id().clone()),
+            })
+        }
     }
 }
 
@@ -157,21 +217,54 @@ fn assert_send<T: Send>(value: T) -> T {
     value
 }
 
-#[tokio::test]
-async fn a_generic_consumer_runs_and_its_future_is_send() {
-    let session = Session {
+fn session() -> Session {
+    Session {
         pool: MemoryPool,
         loader: EmptyLoader,
-    };
-    let root = ImportIri::new(
-        Iri::parse("https://example.org/root")
-            .expect("valid")
-            .into(),
-    );
-    let count = assert_send(count_closure(&session, &root))
+    }
+}
+
+fn import(iri: &str) -> ImportIri {
+    ImportIri::new(Iri::parse(iri).expect("valid").into())
+}
+
+#[tokio::test]
+async fn a_generic_consumer_runs_and_its_future_is_send() {
+    let session = session();
+    let root = import("https://example.org/root");
+    let failure = assert_send(count_closure(&session, &root))
         .await
-        .expect("no failure");
-    assert_eq!(count, 0);
-    let pin = session.pool().pin(&handle());
-    assert_send(pin.release()).await.expect("released");
+        .expect_err("the failing pin's release is surfaced");
+    let RegistryError::Pool(pool) = failure else {
+        panic!("expected a pool failure, got {failure:?}");
+    };
+    assert!(pool.inner().is::<LedgerUnavailable>());
+    assert_eq!(pool.to_string(), "budget ledger unavailable");
+}
+
+#[tokio::test]
+async fn a_missing_root_is_not_a_missing_import() {
+    let failure = session()
+        .resolve(&import("https://example.org/missing"))
+        .await
+        .expect_err("no root");
+    assert!(matches!(failure, RegistryError::RootNotFound { .. }));
+    assert!(failure.to_string().contains("no document for root"));
+}
+
+#[tokio::test]
+async fn an_unresolved_handle_has_no_declaration_context() {
+    let other = OntologyHandle::new(handle().id().clone(), 2, source());
+    let failure = session()
+        .axioms(&other)
+        .await
+        .err()
+        .expect("the handle was never resolved");
+    assert!(matches!(failure, RegistryError::NotResolved { .. }));
+}
+
+#[tokio::test]
+async fn a_pin_release_reports_its_own_typed_error() {
+    let pin = MemoryPool.pin(&handle());
+    let LedgerUnavailable = assert_send(pin.release()).await.expect_err("fails");
 }
