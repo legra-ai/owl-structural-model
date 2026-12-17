@@ -226,6 +226,7 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 name = "owl-structural-model"
 version = "2.3.30"
 dependencies = [
+ "futures-core",
  "iri-rfc3987",
  "postcard",
  "proptest",
@@ -234,6 +235,7 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror",
+ "tokio",
 ]
 
 [[package]]
