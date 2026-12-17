@@ -20,7 +20,8 @@ all six unary data-range forms, individuals and recursively nested annotations.
 Its target is the W3C OWL 2 structural grammar. Structural representation is
 separate from concrete-syntax parsing, RDF mapping, datatype evaluation,
 ontology-wide OWL 2 DL validation and reasoning. Those execution layers are not
-implemented by this crate. See [coverage and boundaries](COMPLETENESS.md).
+implemented by this crate. See [coverage and boundaries](COMPLETENESS.md) and the
+[OWL 2 specification coverage report](docs/specification-coverage.md).
 
 ## W3C specifications
 
