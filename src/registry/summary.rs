@@ -3,7 +3,8 @@
 use super::{DeclarationFacts, OntologyHeader};
 
 /// A document's header and the entities it declares, read without the
-/// declaration context and without decoding the other axioms.
+/// declaration context and without keeping the ontology annotations or the
+/// other axioms.
 ///
 /// The declarations must equal the entities of the `Declaration` axioms the
 /// document's body yields under any context, so they can be read before

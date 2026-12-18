@@ -17,17 +17,17 @@ use std::{
 use futures_core::Stream;
 use iri_rfc3987::Iri;
 use owl_structural_model::{
-    Admission, Axiom, ByteDigest, DeclarationContext, DeclarationFacts, DeclarationsOf,
-    DigestAlgorithm, DocumentLocation, DocumentSource, DocumentSummary, DocumentSyntax,
+    Admission, ByteDigest, DeclarationContext, DeclarationFacts, DeclarationsOf, DigestAlgorithm,
+    DocumentItem, DocumentLocation, DocumentSource, DocumentSummary, DocumentSyntax,
     ImportGraphBuilder, ImportIri, NoDeclarations, OntologyHandle, OntologyHeader, OntologyId,
     OntologyLoader, OntologyPin, OntologyPool, OntologyRegistry, OpenedDocument, RegistryError,
     RegistryErrorOf, RegistryResult, Residency, Resolution, SourceFingerprint,
 };
 
-struct NoAxioms<E>(PhantomData<fn() -> E>);
+struct NoItems<E>(PhantomData<fn() -> E>);
 
-impl<E> Stream for NoAxioms<E> {
-    type Item = Result<Axiom, E>;
+impl<E> Stream for NoItems<E> {
+    type Item = Result<DocumentItem, E>;
 
     fn poll_next(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Option<Self::Item>> {
         Poll::Ready(None)
@@ -56,7 +56,7 @@ struct EmptyLoader;
 
 impl OntologyLoader for EmptyLoader {
     type Error = Infallible;
-    type Axioms<D: DeclarationContext + 'static> = NoAxioms<Infallible>;
+    type Items<D: DeclarationContext + 'static> = NoItems<Infallible>;
 
     async fn locate(&self, _: &ImportIri) -> Result<Option<DocumentSource>, Infallible> {
         Ok(Some(source()))
@@ -74,9 +74,9 @@ impl OntologyLoader for EmptyLoader {
         &self,
         _: &DocumentSource,
         declarations: D,
-    ) -> Result<OpenedDocument<Self::Axioms<D>>, Infallible> {
+    ) -> Result<OpenedDocument<Self::Items<D>>, Infallible> {
         let _ = declarations;
-        Ok(OpenedDocument::new(header(), NoAxioms(PhantomData)))
+        Ok(OpenedDocument::new(header(), NoItems(PhantomData)))
     }
 }
 
@@ -102,8 +102,8 @@ struct MemoryPool;
 
 impl OntologyPool for MemoryPool {
     type ContentId = u64;
-    type Axioms<'p, E>
-        = NoAxioms<RegistryError<E, u64>>
+    type Items<'p, E>
+        = NoItems<RegistryError<E, u64>>
     where
         E: 'p;
     type Pin = FailingPin;
@@ -133,13 +133,13 @@ impl OntologyPool for MemoryPool {
         NoDeclarations
     }
 
-    async fn axioms<'p, L: OntologyLoader>(
+    async fn items<'p, L: OntologyLoader>(
         &'p self,
         _: &'p L,
         _: &'p OntologyHandle<u64>,
         _: NoDeclarations,
-    ) -> RegistryResult<Self::Axioms<'p, L::Error>, L::Error, u64> {
-        Ok(NoAxioms(PhantomData))
+    ) -> RegistryResult<Self::Items<'p, L::Error>, L::Error, u64> {
+        Ok(NoItems(PhantomData))
     }
 
     fn residency(&self, _: &OntologyHandle<u64>) -> Residency {
@@ -203,8 +203,8 @@ async fn count_closure<R: OntologyRegistry>(
     let mut count = 0;
     for component in resolution.graph().components_in_dependency_order() {
         for member in component.members() {
-            let mut axioms = registry.axioms(member).await?;
-            while let Some(item) = poll_fn(|cx| Pin::new(&mut axioms).poll_next(cx)).await {
+            let mut items = registry.items(member).await?;
+            while let Some(item) = poll_fn(|cx| Pin::new(&mut items).poll_next(cx)).await {
                 item?;
                 count += 1;
             }
@@ -256,7 +256,7 @@ async fn a_missing_root_is_not_a_missing_import() {
 async fn an_unresolved_handle_has_no_declaration_context() {
     let other = OntologyHandle::new(handle().id().clone(), 2, source());
     let failure = session()
-        .axioms(&other)
+        .items(&other)
         .await
         .err()
         .expect("the handle was never resolved");

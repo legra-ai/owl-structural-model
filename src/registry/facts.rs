@@ -4,6 +4,7 @@ use std::collections::HashMap;
 
 use iri_rfc3987::Iri;
 
+use super::DocumentItem;
 use super::EntityKinds;
 use crate::{Axiom, Entity};
 
@@ -32,10 +33,18 @@ impl DeclarationFacts {
     }
 
     /// Record the entity of a `Declaration` axiom; ignore any other axiom.
-    /// A pool calls this for each axiom it streams during a load.
     pub fn observe(&mut self, axiom: &Axiom) {
         if let Axiom::Declaration { entity, .. } = axiom {
             self.declare(entity);
+        }
+    }
+
+    /// Record the entity of a `Declaration` axiom of a document's body;
+    /// ignore ontology annotations and any other axiom. A pool calls this
+    /// for each item it streams during a load.
+    pub fn observe_item(&mut self, item: &DocumentItem) {
+        if let DocumentItem::Axiom(axiom) = item {
+            self.observe(axiom);
         }
     }
 

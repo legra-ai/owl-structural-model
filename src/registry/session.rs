@@ -10,9 +10,9 @@ pub type LoaderErrorOf<R> = <<R as OntologyRegistry>::Loader as OntologyLoader>:
 pub type RegistryErrorOf<R> = RegistryError<LoaderErrorOf<R>, ContentOf<R>>;
 /// The declaration context of a registry's pool.
 pub type DeclarationsOf<R> = <<R as OntologyRegistry>::Pool as OntologyPool>::Declarations;
-/// The axiom stream a registry returns.
-pub type PoolAxiomsOf<'r, R> =
-    <<R as OntologyRegistry>::Pool as OntologyPool>::Axioms<'r, LoaderErrorOf<R>>;
+/// The body stream a registry returns.
+pub type PoolItemsOf<'r, R> =
+    <<R as OntologyRegistry>::Pool as OntologyPool>::Items<'r, LoaderErrorOf<R>>;
 
 /// One per session, editor tab or validation run; many may coexist over one
 /// pool.
@@ -55,16 +55,16 @@ pub trait OntologyRegistry: Send + Sync {
         handle: &OntologyHandle<ContentOf<Self>>,
     ) -> Result<DeclarationsOf<Self>, RegistryErrorOf<Self>>;
 
-    /// Stream one ontology's axioms through the pool, decoded under its
-    /// declaration context.
-    fn axioms<'r>(
+    /// Stream one ontology's body through the pool, decoded under its
+    /// declaration context: its ontology annotations, then its axioms.
+    fn items<'r>(
         &'r self,
         handle: &'r OntologyHandle<ContentOf<Self>>,
-    ) -> impl Future<Output = Result<PoolAxiomsOf<'r, Self>, RegistryErrorOf<Self>>> + Send {
+    ) -> impl Future<Output = Result<PoolItemsOf<'r, Self>, RegistryErrorOf<Self>>> + Send {
         let declarations = self.declarations(handle);
         async move {
             self.pool()
-                .axioms(self.loader(), handle, declarations?)
+                .items(self.loader(), handle, declarations?)
                 .await
         }
     }

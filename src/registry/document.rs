@@ -50,11 +50,13 @@ impl DocumentSource {
     }
 }
 
-/// What a loader reads before the axiom body: the declared identity and the
+/// What a loader reads before the body: the declared identity and the
 /// direct imports.
 ///
 /// Its size is bounded by the number of imports the document declares, never
-/// by its axioms.
+/// by its ontology annotations or axioms; those are the body, streamed as
+/// [`DocumentItem`](super::DocumentItem)s. A pool keeps the header on the
+/// stub, so it survives eviction.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OntologyHeader {
     id: OntologyId,
@@ -80,18 +82,19 @@ impl OntologyHeader {
     }
 }
 
-/// An opened document: its header and the stream of its axioms.
+/// An opened document: its header and the stream of its body, the ontology
+/// annotations followed by the axioms.
 #[derive(Debug)]
 pub struct OpenedDocument<S> {
     header: OntologyHeader,
-    axioms: S,
+    items: S,
 }
 
 impl<S> OpenedDocument<S> {
-    /// Pair a header with the axiom stream that follows it.
+    /// Pair a header with the body stream that follows it.
     #[must_use]
-    pub fn new(header: OntologyHeader, axioms: S) -> Self {
-        Self { header, axioms }
+    pub fn new(header: OntologyHeader, items: S) -> Self {
+        Self { header, items }
     }
 
     /// The document's header.
@@ -100,9 +103,9 @@ impl<S> OpenedDocument<S> {
         &self.header
     }
 
-    /// Separate the header from the axiom stream.
+    /// Separate the header from the body stream.
     #[must_use]
     pub fn into_parts(self) -> (OntologyHeader, S) {
-        (self.header, self.axioms)
+        (self.header, self.items)
     }
 }

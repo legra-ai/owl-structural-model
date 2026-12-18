@@ -2,9 +2,9 @@
 
 use iri_rfc3987::Iri;
 use owl_structural_model::{
-    Axiom, ByteDigest, DeclarationContext, DeclarationFacts, DeclarationLookupError,
-    DigestAlgorithm, DocumentSyntax, Entity, EntityKind, EntityKinds, NoDeclarations,
-    SourceFingerprint, SourceValidator,
+    Annotation, AnnotationValue, Axiom, AxiomAnnotations, ByteDigest, DeclarationContext,
+    DeclarationFacts, DeclarationLookupError, DigestAlgorithm, DocumentItem, DocumentSyntax,
+    Entity, EntityKind, EntityKinds, NoDeclarations, SourceFingerprint, SourceValidator,
 };
 
 fn iri(value: &str) -> Iri<String> {
@@ -66,6 +66,54 @@ fn declaration_facts_record_declarations_and_ignore_other_axioms() {
     let entity = Entity::datatype(iri("https://example.org/D"));
     let collected: DeclarationFacts = [&entity].into_iter().collect();
     assert_eq!(collected.iter().count(), 1);
+}
+
+#[test]
+fn a_document_item_keeps_an_ontology_annotation_with_its_nested_annotations() {
+    let nested = Annotation::new(
+        iri("https://example.org/source"),
+        AnnotationValue::Iri(iri("https://example.org/minutes")),
+    );
+    let annotation = Annotation::new(
+        iri("https://example.org/changeNote"),
+        AnnotationValue::Iri(iri("https://example.org/note-1")),
+    )
+    .with_annotations(AxiomAnnotations::new(vec![nested.clone()]));
+    let item = DocumentItem::from(annotation.clone());
+    assert_eq!(item, DocumentItem::ontology_annotation(annotation.clone()));
+    let kept = item.as_ontology_annotation().expect("an annotation");
+    assert_eq!(kept.annotations().as_slice(), [nested]);
+    assert_eq!(item.as_axiom(), None);
+    assert_eq!(item.into_axiom(), None);
+
+    let axiom = Axiom::declaration(Entity::class(iri("https://example.org/Party")));
+    let item = DocumentItem::from(axiom.clone());
+    assert_eq!(item.as_ontology_annotation(), None);
+    assert_eq!(item.as_axiom(), Some(&axiom));
+    assert_eq!(item.into_axiom(), Some(axiom));
+}
+
+#[test]
+fn a_document_item_is_no_larger_than_an_axiom_plus_its_tag() {
+    assert!(size_of::<DocumentItem>() <= size_of::<Axiom>() + size_of::<usize>());
+}
+
+#[test]
+fn declaration_facts_observe_the_declarations_of_a_body_and_skip_its_annotations() {
+    let party = iri("https://example.org/Party");
+    let mut facts = DeclarationFacts::new();
+    facts.observe_item(&DocumentItem::from(Annotation::new(
+        party.clone(),
+        AnnotationValue::Iri(party.clone()),
+    )));
+    assert!(facts.is_empty());
+    facts.observe_item(&DocumentItem::from(Axiom::declaration(Entity::class(
+        party.clone(),
+    ))));
+    assert_eq!(
+        facts.kinds_of(&party),
+        EntityKinds::empty().with(EntityKind::Class)
+    );
 }
 
 #[tokio::test]

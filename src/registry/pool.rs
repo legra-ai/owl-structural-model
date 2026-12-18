@@ -5,12 +5,12 @@ use std::{fmt::Debug, hash::Hash};
 use futures_core::Stream;
 
 use super::{
-    Admission, DeclarationContext, DocumentSource, OntologyHandle, OntologyLoader, RegistryError,
-    RegistryResult, Residency,
+    Admission, DeclarationContext, DocumentItem, DocumentSource, OntologyHandle, OntologyLoader,
+    RegistryError, RegistryResult, Residency,
 };
-use crate::Axiom;
 
-/// Holds axioms for every registry in a process, at most once per content.
+/// Holds ontology bodies (ontology annotations and axioms) for every registry
+/// in a process, at most once per content.
 ///
 /// Passed explicitly to each registry; never global. Eviction leaves the
 /// [`OntologyHandle`] stub valid, with its
@@ -18,13 +18,14 @@ use crate::Axiom;
 /// through the caller's loader. Eviction and other cleanup run in the pool's
 /// own background work.
 pub trait OntologyPool: Send + Sync {
-    /// The pool's deduplication key: equal values guarantee identical axiom
-    /// content. `Ord` makes it the final, machine-independent tie-breaker
+    /// The pool's deduplication key: equal values guarantee identical ontology
+    /// annotations and axioms. `Ord` makes it the final, machine-independent tie-breaker
     /// when ordering ontologies.
     type ContentId: Clone + Eq + Ord + Hash + Debug + Send + Sync + 'static;
 
-    /// The axioms of one ontology, pulled with back-pressure.
-    type Axioms<'p, E>: Stream<Item = Result<Axiom, RegistryError<E, Self::ContentId>>>
+    /// The body of one ontology, pulled with back-pressure: every ontology
+    /// annotation, then the axioms.
+    type Items<'p, E>: Stream<Item = Result<DocumentItem, RegistryError<E, Self::ContentId>>>
         + Send
         + Unpin
         + 'p
@@ -36,13 +37,13 @@ pub trait OntologyPool: Send + Sync {
     type Pin: OntologyPin<Self::ContentId>;
 
     /// The declarations of a set of stubs, answered from their summary
-    /// facts. Cheap to clone; owned by the axiom streams it serves.
+    /// facts. Cheap to clone; owned by the body streams it serves.
     type Declarations: DeclarationContext + Clone + 'static;
 
     /// Admit a document and pin it: fingerprint it, find it already present
     /// by fingerprint without decoding, or record its stub from the
     /// loader's [`summarize`](OntologyLoader::summarize). Admitting
-    /// identical content twice stores it once. Whether the axioms are
+    /// identical content twice stores it once. Whether the body is
     /// decoded now or on first read is the pool's choice.
     fn admit<L: OntologyLoader>(
         &self,
@@ -51,25 +52,27 @@ pub trait OntologyPool: Send + Sync {
     ) -> impl Future<Output = RegistryResult<Admission<Self::Pin>, L::Error, Self::ContentId>> + Send;
 
     /// The declaration context over `scope`: the union of the summary facts
-    /// of its stubs. Never loads or reloads axioms.
+    /// of its stubs. Never loads or reloads a body.
     fn declarations<'h>(
         &self,
         scope: impl IntoIterator<Item = &'h OntologyHandle<Self::ContentId>>,
     ) -> Self::Declarations;
 
-    /// Stream the axioms behind a handle, decoded under `declarations`.
+    /// Stream the body behind a handle, decoded under `declarations`: its
+    /// ontology annotations, then its axioms. A pool accounts for, evicts
+    /// and reloads the annotations with the axioms.
     /// When they are not resident, the pool loads them through `loader` and
     /// fails with [`RegistryError::ContentChanged`] if the content differs
     /// from the stub's, or with [`RegistryError::Thrashing`] if reloads
     /// dominate.
-    fn axioms<'p, L: OntologyLoader>(
+    fn items<'p, L: OntologyLoader>(
         &'p self,
         loader: &'p L,
         handle: &'p OntologyHandle<Self::ContentId>,
         declarations: Self::Declarations,
-    ) -> impl Future<Output = RegistryResult<Self::Axioms<'p, L::Error>, L::Error, Self::ContentId>> + Send;
+    ) -> impl Future<Output = RegistryResult<Self::Items<'p, L::Error>, L::Error, Self::ContentId>> + Send;
 
-    /// Whether the axioms are in memory right now.
+    /// Whether the body is in memory right now.
     fn residency(&self, handle: &OntologyHandle<Self::ContentId>) -> Residency;
 
     /// Pin a handle the caller already holds. Synchronous bookkeeping only.
