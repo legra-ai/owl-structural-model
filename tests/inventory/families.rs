@@ -92,7 +92,7 @@ fn data_axiom_fixtures() -> [Fixture; 8] {
             Axiom::data_property_domain(iri("urn:p"), class())
         }),
         (AxiomKind::DataPropertyRange, || {
-            Axiom::data_property_range(iri("urn:p"), range())
+            Axiom::data_property_range(iri("urn:p"), range().try_into().unwrap())
         }),
         (AxiomKind::FunctionalDataProperty, || {
             Axiom::functional_data_property(iri("urn:p"))

@@ -3,7 +3,7 @@
 use crate::{
     AnnotationSubject, AnnotationValue, AxiomAnnotations, ClassExpression, DataRange, Entity,
     Individual, KeyProperties, ObjectPropertyExpression, OperandSet, SubObjectPropertyExpression,
-    UnorderedPair,
+    UnaryDataRange, UnorderedPair,
 };
 use iri_rfc3987::Iri;
 
@@ -184,7 +184,7 @@ pub enum Axiom<L = crate::OwlLiteral, B = crate::BlankNodeId> {
         /// The property operand.
         property: Iri<String>,
         /// The range operand.
-        range: DataRange<L>,
+        range: UnaryDataRange<L>,
         /// Unordered, recursively nested axiom annotations.
         annotations: AxiomAnnotations<L, B>,
     },

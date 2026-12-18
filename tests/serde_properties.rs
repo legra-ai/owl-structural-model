@@ -186,9 +186,9 @@ proptest! {
 
     #[test]
     fn nested_data_source_occurrences_round_trip(
-        first in strategies::data_range(),
-        second in strategies::data_range(),
+        ranges in strategies::same_arity_data_ranges(2),
     ) {
+        let [first, second] = <[DataRange; 2]>::try_from(ranges).unwrap();
         let forward = DataRange::data_union_of(vec![first.clone(), second.clone()]).unwrap();
         let reverse = DataRange::data_union_of(vec![second, first]).unwrap();
         prop_assert_eq!(&forward, &reverse);

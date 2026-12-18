@@ -79,7 +79,7 @@ fn data_property_relationships_and_datatype_definitions_preserve_ranges() {
         if property == &p && actual_domain == &ClassExpression::thing())
     );
     let range = DataRange::data_complement_of(DataRange::datatype(iri("urn:negative")));
-    let range_axiom = Axiom::data_property_range(p.clone(), range.clone());
+    let range_axiom = Axiom::data_property_range(p.clone(), range.clone().try_into().unwrap());
     assert!(
         matches!(&range_axiom, Axiom::DataPropertyRange { property, range: actual, .. }
         if property == &p && actual == &range)

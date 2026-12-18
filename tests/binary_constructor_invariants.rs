@@ -305,7 +305,7 @@ fn empty_facets_reject_in_both_formats_and_patch_operations() {
         assert_eq!(restrictions.as_slice(), valid.restrictions);
         valid_axiom(
             &range_axiom(&valid),
-            &Axiom::data_property_range(iri("urn:property"), range),
+            &Axiom::data_property_range(iri("urn:property"), range.try_into().unwrap()),
         );
     }
     let invalid = Facets {
