@@ -1,6 +1,6 @@
 //! Bounded-depth generators for class expressions and data ranges.
 
-use owl_structural_model::FacetRestriction;
+use owl_structural_model::{DataArity, FacetRestriction};
 use proptest::prelude::*;
 use proptest::strategy::Union;
 
@@ -10,6 +10,7 @@ use super::leaf::{
 
 pub type ClassExpression = owl_structural_model::ClassExpression;
 pub type DataRange = owl_structural_model::DataRange;
+pub type UnaryDataRange = owl_structural_model::UnaryDataRange;
 
 /// The deepest nesting generated for any recursive expression.
 const MAX_DEPTH: u32 = 3;
@@ -41,9 +42,26 @@ fn data_range_leaf() -> impl Strategy<Value = DataRange> {
     ]
 }
 
-/// Data ranges nested at most three levels deep.
-pub fn data_range() -> impl Strategy<Value = DataRange> {
-    data_range_leaf().prop_recursive(MAX_DEPTH, 24, BRANCHING, |inner| {
+/// The largest n-ary datatype arity generated.
+const MAX_ARITY: usize = 3;
+
+fn arity() -> impl Strategy<Value = DataArity> {
+    (1..=MAX_ARITY).prop_map(|arity| DataArity::try_new(arity).unwrap())
+}
+
+fn data_range_leaf_of(arity: DataArity) -> BoxedStrategy<DataRange> {
+    if arity.is_unary() {
+        data_range_leaf().boxed()
+    } else {
+        datatype_iri()
+            .prop_map(move |datatype| DataRange::nary_datatype(datatype, arity).unwrap())
+            .boxed()
+    }
+}
+
+/// Data ranges of one arity, nested at most three levels deep.
+pub fn data_range_of(arity: DataArity) -> impl Strategy<Value = DataRange> {
+    data_range_leaf_of(arity).prop_recursive(MAX_DEPTH, 24, BRANCHING, |inner| {
         prop_oneof![
             operands(inner.clone(), 2)
                 .prop_map(|ranges| DataRange::data_intersection_of(ranges).unwrap()),
@@ -53,15 +71,41 @@ pub fn data_range() -> impl Strategy<Value = DataRange> {
     })
 }
 
+/// Data ranges of arity one to three, nested at most three levels deep.
+pub fn data_range() -> impl Strategy<Value = DataRange> {
+    arity().prop_flat_map(data_range_of)
+}
+
+/// `count` data ranges sharing one arity of one to three.
+pub fn same_arity_data_ranges(count: usize) -> impl Strategy<Value = Vec<DataRange>> {
+    arity().prop_flat_map(move |arity| prop::collection::vec(data_range_of(arity), count))
+}
+
+/// Unary data ranges nested at most three levels deep.
+pub fn unary_data_range() -> impl Strategy<Value = UnaryDataRange> {
+    data_range_of(DataArity::UNARY).prop_map(|range| UnaryDataRange::try_new(range).unwrap())
+}
+
+/// Ordered data-property positions paired with a range of matching arity.
+fn data_restriction_operands() -> impl Strategy<Value = (Vec<iri_rfc3987::Iri<String>>, DataRange)>
+{
+    arity().prop_flat_map(|arity| {
+        (
+            prop::collection::vec(iri(), arity.get()),
+            data_range_of(arity),
+        )
+    })
+}
+
 fn data_class_leaf() -> Union<BoxedStrategy<ClassExpression>> {
-    let range = || prop::option::of(data_range());
+    let range = || prop::option::of(unary_data_range());
     Union::new([
-        (operands(iri(), 1), data_range())
+        data_restriction_operands()
             .prop_map(|(properties, range)| {
                 ClassExpression::data_some_values_from(properties, range).unwrap()
             })
             .boxed(),
-        (operands(iri(), 1), data_range())
+        data_restriction_operands()
             .prop_map(|(properties, range)| {
                 ClassExpression::data_all_values_from(properties, range).unwrap()
             })

@@ -35,7 +35,7 @@ transcription of section 13 by `tests/grammar_census.rs`.
 | --- | ---: | ---: | ---: | ---: | ---: |
 | OWL 2 basics, entities and literals | 13 | 2 | 0 | 15 | 86.7% |
 | Property expressions | 4 | 0 | 0 | 4 | 100.0% |
-| Data ranges | 7 | 0 | 1 | 8 | 87.5% |
+| Data ranges | 8 | 0 | 0 | 8 | 100.0% |
 | Class expressions | 18 | 0 | 0 | 18 | 100.0% |
 | Axioms | 37 | 0 | 0 | 37 | 100.0% |
 | Annotations | 5 | 0 | 0 | 5 | 100.0% |
@@ -43,21 +43,17 @@ transcription of section 13 by `tests/grammar_census.rs`.
 | Datatype map | 9 | 2 | 0 | 11 | 81.8% |
 | Global restrictions | 1 | 2 | 0 | 3 | 33.3% |
 | Profiles | 0 | 4 | 0 | 4 | 0.0% |
-| All areas | 97 | 13 | 1 | 111 | 87.4% |
+| All areas | 98 | 13 | 0 | 111 | 88.3% |
 <!-- specification-coverage:end -->
 
 Rows are unweighted.
 
 ## Gaps
 
-| Gap | Why it is open |
-| --- | --- |
-| Data ranges of arity greater than one | `DataRange` models unary ranges only. OWL 2 defines no n-ary datatype, but n-ary `DataSomeValuesFrom`/`DataAllValuesFrom` are grammatical and need an n-ary range when a datatype map supplies one. |
-
-The structural model has no other unrepresented construct of the Structural
-Specification. The larger open work sits in the boundary rows: profile
-checking, the OWL 2 DL global restrictions, datatype evaluation and the RDF
-mapping, which is outside this report.
+The structural model represents every construct of the Structural
+Specification. The open work sits in the boundary rows: profile checking, the
+OWL 2 DL global restrictions, datatype evaluation and the RDF mapping, which is
+outside this report.
 
 ## OWL 2 basics, entities and literals
 
@@ -76,8 +72,8 @@ mapping, which is outside this report.
 | Literals | 5.7 | Represented | `OwlLiteral`, `tests/shared_rdf.rs` | Lexical form kept exactly; no value mapping. |
 | Built-in entities: `owl:Thing`, `owl:Nothing`, top/bottom object and data properties, `rdfs:Literal` | 5.1–5.4 | Represented | `BuiltInEntity`, `tests/vocabulary.rs` |  |
 | Reserved annotation properties | 5.5 | Represented | `ReservedAnnotationProperty`, `tests/vocabulary.rs` | Nine IRIs. |
-| Declaration consistency and typing constraints | 5.8.1 | Boundary | `DeclarationContext` | Ontology-wide; uses the imports closure. |
-| Metamodeling (punning) restrictions | 5.9 | Boundary | `Entity` | Ontology-wide check. |
+| Declaration consistency and typing constraints | 5.8.1 | Boundary | `DeclarationContext` | Ontology-wide; uses the imports closure. Checked by [owl-profile-validator](https://github.com/legra-ai/owl-profile-validator): `DeclarationDisjointness`, `EntityDeclarationCoverage`, `AnnotationPropertyDeclarationCoverage`, `ReservedDeclarations`. |
+| Metamodeling (punning) restrictions | 5.9 | Boundary | `Entity` | Ontology-wide check. The OWL 2 DL limits on punning are the §5.8.1 typing constraints, checked by [owl-profile-validator](https://github.com/legra-ai/owl-profile-validator) `DeclarationDisjointness`. |
 
 ## Property expressions
 
@@ -99,7 +95,7 @@ mapping, which is outside this report.
 | `DataOneOf` | 7.4 | Represented | `DataRangeKind::DataOneOf`, `tests/data_ranges.rs` |  |
 | `DatatypeRestriction` | 7.5 | Represented | `DataRangeKind::DatatypeRestriction`, `tests/data_ranges.rs` |  |
 | Facet/value pairs | 7.5 | Represented | `FacetRestriction`, `ConstrainingFacet`, `tests/data_ranges.rs` |  |
-| Data ranges of arity greater than one | 7 | Not represented | `DataRange` | **Gap.** `DataRange` is unary; OWL 2 reserves n-ary ranges for datatypes that a datatype map may add, and n-ary `DataSomeValuesFrom` needs them. |
+| Data ranges of arity greater than one | 7, 8.4 | Represented | `DataArity`, `DataRange::NaryDatatype`, `UnaryDataRange`, `tests/data_range_arity.rs` | An n-ary datatype carries its arity, because only an extended datatype map supplies one. Boolean operands share one arity; `DataSomeValuesFrom`/`DataAllValuesFrom` need a range of their property count; cardinalities and `DataPropertyRange` take `UnaryDataRange`. Checked on construction and decoding. |
 
 ## Class expressions
 
@@ -201,21 +197,21 @@ mapping, which is outside this report.
 | XML literals: `rdf:XMLLiteral` | 4.8 | Represented | `OwlDatatype::XmlLiteral` |  |
 | Constraining facets of the datatype map | 4 | Represented | `ConstrainingFacet`, `tests/vocabulary.rs` | Nine facets including `rdf:langRange`. |
 | Lexical spaces, value spaces and facet evaluation | 4 | Boundary | `OwlDatatype` | Datatype evaluator. |
-| Datatype-map extension with additional datatypes | 4 | Boundary | `DataRange` | Any IRI may name a datatype; its semantics belong to the evaluator. |
+| Datatype-map extension with additional datatypes | 4 | Boundary | `DataRange` | Any IRI may name a datatype; its semantics belong to the evaluator. An n-ary datatype carries its arity in `DataRange::NaryDatatype`. |
 
 ## Global restrictions
 
 | Feature | Section | Status | Evidence | Note |
 | --- | --- | --- | --- | --- |
-| Property hierarchy and simple object properties | 11.1 | Boundary | `SubObjectPropertyExpression` | Needs the axiom closure. |
-| Restrictions on the axiom closure (regular chains, anonymous-individual placement, datatype-definition cycles) | 11.2 | Boundary | `Axiom` |  |
+| Property hierarchy and simple object properties | 11.1 | Boundary | `SubObjectPropertyExpression` | Needs the axiom closure. Checked by [owl-profile-validator](https://github.com/legra-ai/owl-profile-validator): `SimpleObjectProperties`, `PropertyHierarchyRegularity`. |
+| Restrictions on the axiom closure (regular chains, anonymous-individual placement, datatype-definition cycles) | 11.2 | Boundary | `Axiom` | Checked by [owl-profile-validator](https://github.com/legra-ai/owl-profile-validator): `DatatypeAdmission`, `DatatypeDefinitions`, `DatatypeDefinitionOrder`, `AnonymousOperands`, `AnonymousIndividualForest`, `AnonymousIndividualGraph`, `check_top_data_property_usage`. |
 | Local operand arity | 8, 9 | Represented | `OperandSet`, `OperandList`, `tests/complete_arities.rs` | Minimum occurrence counts enforced on construction and decoding. |
 
 ## Profiles
 
 | Feature | Section | Status | Evidence | Note |
 | --- | --- | --- | --- | --- |
-| OWL 2 EL membership | Profiles §2 | Boundary | `AxiomKind`, `ClassExpressionKind` | Profile checker. |
-| OWL 2 QL membership | Profiles §3 | Boundary | `AxiomKind`, `ClassExpressionKind` | Profile checker. |
-| OWL 2 RL membership | Profiles §4 | Boundary | `AxiomKind`, `ClassExpressionKind` | Profile checker. |
+| OWL 2 EL membership | Profiles §2 | Boundary | `AxiomKind`, `ClassExpressionKind` | Profile checker: [owl-profile-validator](https://github.com/legra-ai/owl-profile-validator). |
+| OWL 2 QL membership | Profiles §3 | Boundary | `AxiomKind`, `ClassExpressionKind` | Profile checker: [owl-profile-validator](https://github.com/legra-ai/owl-profile-validator). |
+| OWL 2 RL membership | Profiles §4 | Boundary | `AxiomKind`, `ClassExpressionKind` | Profile checker: [owl-profile-validator](https://github.com/legra-ai/owl-profile-validator). |
 | OWL 2 DL / OWL 2 Full distinction and reasoning | Overview §2 | Boundary | `Axiom` | Reasoner. |

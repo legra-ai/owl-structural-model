@@ -12,9 +12,12 @@ mod cardinality;
 mod class_axiom;
 mod class_boolean;
 mod class_expression;
+mod class_expression_input;
 mod class_restriction;
+mod data_arity;
 mod data_axiom;
 mod data_range;
+mod data_range_input;
 mod entity;
 mod error;
 mod individual;
@@ -28,12 +31,14 @@ mod property_axiom;
 mod property_chain;
 mod property_schema;
 mod registry;
+mod unary_data_range;
 mod vocabulary;
 
 pub use annotation::{Annotation, AnnotationSubject, AnnotationValue, AxiomAnnotations};
 pub use axiom::Axiom;
 pub use cardinality::Cardinality;
 pub use class_expression::{ClassExpression, ObjectPropertyExpression};
+pub use data_arity::DataArity;
 pub use data_range::{DataRange, FacetRestriction};
 pub use entity::{Entity, EntityKind};
 pub use error::StructuralModelError;
@@ -55,6 +60,7 @@ pub use registry::{
     PoolAxiomsOf, PoolFailure, RegistryDiagnostic, RegistryError, RegistryErrorOf, RegistryResult,
     Residency, Resolution, SourceFingerprint, SourceValidator,
 };
+pub use unary_data_range::UnaryDataRange;
 pub use vocabulary::{
     BuiltInEntity, ConstrainingFacet, OwlDatatype, ReservedAnnotationProperty, VocabularyTerm,
 };

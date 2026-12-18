@@ -16,7 +16,7 @@ for parsers, editors, validators, serializers, and storage adapters that need
 typed OWL values without taking a dependency on an RDF store or a reasoner.
 
 The model represents all 37 OWL 2 axiom families, all 18 class-expression forms,
-all six unary data-range forms, individuals and recursively nested annotations.
+all six data-range forms at any arity, individuals and recursively nested annotations.
 Its target is the W3C OWL 2 structural grammar. Structural representation is
 separate from concrete-syntax parsing, RDF mapping, datatype evaluation,
 ontology-wide OWL 2 DL validation and reasoning. Those execution layers are not
@@ -38,8 +38,13 @@ The crate keeps the structural layer explicit:
   expressions.
 - `OwlLiteral`, `Annotation`, and `AxiomAnnotations` preserve typed values.
 - `DataRange` represents named datatypes, intersections, unions, complements,
-  literal enumerations and facet restrictions. Constructors and deserialization
-  check structural arity; datatype value evaluation stays outside the model.
+  literal enumerations and facet restrictions. A datatype that an extended
+  datatype map makes n-ary is a `NaryDatatype` carrying its `DataArity`.
+  Constructors and deserialization check structural arity, including the OWL 2
+  data-range arity rules: boolean operands share one arity,
+  `DataSomeValuesFrom`/`DataAllValuesFrom` need a range of their property count,
+  and cardinality restrictions and `DataPropertyRange` take a `UnaryDataRange`.
+  Datatype value evaluation stays outside the model.
 - `Axiom` represents every standard axiom family, including individual assertions,
   negative assertions, disjoint unions and annotation-property axioms.
 - `Individual<B>` distinguishes named and caller-owned anonymous individuals.

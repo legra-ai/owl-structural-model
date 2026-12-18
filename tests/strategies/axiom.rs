@@ -5,7 +5,7 @@ use proptest::prelude::*;
 use proptest::strategy::Union;
 
 use super::axiom_schema::{Axiom, schema_axioms};
-use super::expression::{class_expression, data_range};
+use super::expression::{class_expression, data_range, unary_data_range};
 use super::leaf::{
     MAX_OPERANDS, annotation_property, annotation_value, annotations, blank, individual, iri,
     literal, object_property,
@@ -50,7 +50,7 @@ fn data_axioms() -> Vec<BoxedStrategy<Axiom>> {
         (iri(), class_expression())
             .prop_map(|(property, class)| Axiom::data_property_domain(property, class))
             .boxed(),
-        (iri(), data_range())
+        (iri(), unary_data_range())
             .prop_map(|(property, range)| Axiom::data_property_range(property, range))
             .boxed(),
         iri().prop_map(Axiom::functional_data_property).boxed(),

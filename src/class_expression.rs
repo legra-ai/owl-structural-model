@@ -1,6 +1,10 @@
 //! Complete OWL 2 class expressions with shared caller-owned literal/individual values.
 
-use crate::{Cardinality, ClassExpressionKind, DataRange, Individual, OperandList, OperandSet};
+use crate::class_expression_input::ClassExpressionInput;
+use crate::{
+    Cardinality, ClassExpressionKind, DataRange, Individual, OperandList, OperandSet,
+    UnaryDataRange,
+};
 use iri_rfc3987::Iri;
 
 /// A named object property or inverse of a named object property.
@@ -36,6 +40,10 @@ impl ObjectPropertyExpression {
 /// All 18 OWL 2 class-expression forms.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
+#[serde(
+    try_from = "ClassExpressionInput<L, B>",
+    bound(deserialize = "L: serde::Deserialize<'de>, B: serde::Deserialize<'de>")
+)]
 pub enum ClassExpression<L = crate::OwlLiteral, B = crate::BlankNodeId> {
     /// A named class, including owl:Thing and owl:Nothing.
     Named(Iri<String>),
@@ -104,14 +112,14 @@ pub enum ClassExpression<L = crate::OwlLiteral, B = crate::BlankNodeId> {
     DataSomeValuesFrom {
         /// The properties operand.
         properties: OperandList<Iri<String>, 1>,
-        /// The range operand.
+        /// The range operand, whose arity equals the number of properties.
         range: DataRange<L>,
     },
     /// All data-value restriction, with ordered property positions.
     DataAllValuesFrom {
         /// The properties operand.
         properties: OperandList<Iri<String>, 1>,
-        /// The range operand.
+        /// The range operand, whose arity equals the number of properties.
         range: DataRange<L>,
     },
     /// Data value restriction.
@@ -127,8 +135,8 @@ pub enum ClassExpression<L = crate::OwlLiteral, B = crate::BlankNodeId> {
         cardinality: Cardinality,
         /// The property operand.
         property: Iri<String>,
-        /// The range operand.
-        range: DataRange<L>,
+        /// The unary range operand.
+        range: UnaryDataRange<L>,
     },
     /// Max data cardinality restriction.
     DataMaxCardinality {
@@ -136,8 +144,8 @@ pub enum ClassExpression<L = crate::OwlLiteral, B = crate::BlankNodeId> {
         cardinality: Cardinality,
         /// The property operand.
         property: Iri<String>,
-        /// The range operand.
-        range: DataRange<L>,
+        /// The unary range operand.
+        range: UnaryDataRange<L>,
     },
     /// Exact data cardinality restriction.
     DataExactCardinality {
@@ -145,8 +153,8 @@ pub enum ClassExpression<L = crate::OwlLiteral, B = crate::BlankNodeId> {
         cardinality: Cardinality,
         /// The property operand.
         property: Iri<String>,
-        /// The range operand.
-        range: DataRange<L>,
+        /// The unary range operand.
+        range: UnaryDataRange<L>,
     },
 }
 

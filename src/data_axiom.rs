@@ -1,7 +1,7 @@
 //! Checked construction for data axiom families.
 use crate::{
     Axiom, AxiomAnnotations, ClassExpression, DataRange, KeyProperties, OperandSet,
-    StructuralModelError,
+    StructuralModelError, UnaryDataRange,
 };
 use iri_rfc3987::Iri;
 impl<L, B> Axiom<L, B> {
@@ -47,7 +47,7 @@ impl<L, B> Axiom<L, B> {
     }
     /// Construct `DataPropertyRange` without axiom annotations.
     #[must_use]
-    pub fn data_property_range(property: Iri<String>, range: DataRange<L>) -> Self {
+    pub fn data_property_range(property: Iri<String>, range: UnaryDataRange<L>) -> Self {
         Self::DataPropertyRange {
             property,
             range,

@@ -6,5 +6,5 @@ mod expression;
 mod leaf;
 
 pub use axiom::axiom;
-pub use expression::{class_expression, data_range};
+pub use expression::{class_expression, data_range, same_arity_data_ranges};
 pub use leaf::{individual, object_property};

@@ -6,7 +6,8 @@ use std::collections::HashSet;
 
 use iri_rfc3987::Iri;
 use owl_structural_model::{
-    BuiltInEntity, Cardinality, ClassExpressionKind, Individual, ObjectPropertyExpression,
+    BuiltInEntity, Cardinality, ClassExpressionKind, DataArity, Individual,
+    ObjectPropertyExpression, UnaryDataRange,
 };
 use rdf_structural_model::{BlankNodeId, Literal};
 use serde::ser::SerializeStructVariant;
@@ -86,16 +87,24 @@ fn other_expressions() -> [Fixture; 9] {
             ClassExpression::data_has_value(iri("urn:property"), Literal::string("exact lexical"))
         }),
         (ClassExpressionKind::DataMinCardinality, || {
-            ClassExpression::data_min_cardinality(cardinality(), iri("urn:property"), Some(range()))
+            ClassExpression::data_min_cardinality(
+                cardinality(),
+                iri("urn:property"),
+                Some(range().try_into().unwrap()),
+            )
         }),
         (ClassExpressionKind::DataMaxCardinality, || {
-            ClassExpression::data_max_cardinality(cardinality(), iri("urn:property"), Some(range()))
+            ClassExpression::data_max_cardinality(
+                cardinality(),
+                iri("urn:property"),
+                Some(range().try_into().unwrap()),
+            )
         }),
         (ClassExpressionKind::DataExactCardinality, || {
             ClassExpression::data_exact_cardinality(
                 cardinality(),
                 iri("urn:property"),
-                Some(range()),
+                Some(range().try_into().unwrap()),
             )
         }),
     ]
@@ -145,7 +154,7 @@ fn unqualified_cardinalities_have_explicit_standard_fillers() {
             Some(ClassExpression::thing())
         )
     );
-    let default_range = || DataRange::datatype(BuiltInEntity::Literal.into());
+    let default_range = || UnaryDataRange::datatype(BuiltInEntity::Literal.into());
     assert_eq!(
         ClassExpression::data_min_cardinality(0.into(), iri("urn:p"), None),
         ClassExpression::data_min_cardinality(0.into(), iri("urn:p"), Some(default_range()))
@@ -162,13 +171,15 @@ fn unqualified_cardinalities_have_explicit_standard_fillers() {
 
 #[test]
 fn data_property_positions_preserve_order_and_repetition() {
+    let binary =
+        || DataRange::nary_datatype(iri("urn:pair"), DataArity::try_new(2).unwrap()).unwrap();
     let left =
-        ClassExpression::data_some_values_from(vec![iri("urn:p"), iri("urn:q")], range()).unwrap();
+        ClassExpression::data_some_values_from(vec![iri("urn:p"), iri("urn:q")], binary()).unwrap();
     let right =
-        ClassExpression::data_some_values_from(vec![iri("urn:q"), iri("urn:p")], range()).unwrap();
+        ClassExpression::data_some_values_from(vec![iri("urn:q"), iri("urn:p")], binary()).unwrap();
     assert_ne!(left, right);
     let repeated =
-        ClassExpression::data_all_values_from(vec![iri("urn:p"), iri("urn:p")], range()).unwrap();
+        ClassExpression::data_all_values_from(vec![iri("urn:p"), iri("urn:p")], binary()).unwrap();
     support::assert_round_trip(&repeated);
     assert!(ClassExpression::data_some_values_from(vec![], range()).is_err());
     assert!(ClassExpression::data_all_values_from(vec![], range()).is_err());

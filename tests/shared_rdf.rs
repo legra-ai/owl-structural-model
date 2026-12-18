@@ -38,7 +38,7 @@ fn shared_literals_flow_directly_into_nested_axioms() {
         .unwrap(),
     ])
     .unwrap();
-    let axiom = Axiom::data_property_range(iri("urn:property"), range)
+    let axiom = Axiom::data_property_range(iri("urn:property"), range.try_into().unwrap())
         .with_annotations(AxiomAnnotations::new(vec![annotation]));
     let patch = OntologyPatch::try_new(
         OntologyId::named(iri("urn:ontology")),
@@ -193,7 +193,10 @@ fn constructors_do_not_require_payload_traits() {
     assert_eq!(handle.0, 9);
     let axiom = Axiom::data_property_range(
         iri("urn:property"),
-        DataRange::datatype_restriction(iri("urn:datatype"), vec![facet]).unwrap(),
+        DataRange::datatype_restriction(iri("urn:datatype"), vec![facet])
+            .unwrap()
+            .try_into()
+            .unwrap(),
     )
     .with_annotations(AxiomAnnotations::new(vec![annotation]));
     let patch = OntologyPatch::try_new(
