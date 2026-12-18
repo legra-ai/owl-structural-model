@@ -5,7 +5,10 @@ decided it on 2026-12-17 and approved its revision the same day, after
 building the reference implementation (`owl-ontology-pool`) showed where the
 first version was too narrow: fingerprints before decoding, typed pool
 failures, a declaration context for the RDF syntaxes, JSON-LD, and a missing
-root told apart from a missing import. The traits and value types live in this crate;
+root told apart from a missing import. A second revision (2026-12-18) made
+ontology annotations readable: the body of a document is now a stream of
+`DocumentItem`s, ontology annotations before axioms (see "Ontology
+annotations"). The traits and value types live in this crate;
 implementations live elsewhere.
 
 ## In plain language
@@ -17,7 +20,7 @@ others, and a tool that checks or edits it usually needs the whole set: the
 1. **Which ontologies are in play?** Given "check this ontology", which
    documents does that mean, which versions, and where are their bytes? Imports
    can form loops (A imports B, B imports A).
-2. **Where do their axioms live while we work?** Ontologies can be large. Ten
+2. **Where do their annotations and axioms live while we work?** Ontologies can be large. Ten
    editor tabs and three validation runs may all use the same big upper
    ontology. Loading it ten times wastes memory; keeping everything loaded
    forever does not fit on a constrained machine.
@@ -29,20 +32,21 @@ This design separates the two questions into two layers:
   which ontologies and versions this session uses, how imports are resolved
   (catalogs, version IRIs), and the resulting import graph.
 - An **`OntologyPool`** answers question 2. There is one per process, shared by
-  all registries. It stores each ontology's axioms at most once, identified by its
-  content. When memory is needed, it can *evict* an ontology and
+  all registries. It stores each ontology's body (its ontology annotations and
+  axioms) at most once, identified by its content. When memory is needed, it can *evict* an ontology and
   keep only a small *stub*; the next reader reloads it on demand.
 
 Nothing in either layer assumes an ontology is in memory. Every operation that
-may touch axioms is asynchronous, and axioms are delivered as a stream that the
-consumer pulls one at a time.
+may touch a body is asynchronous, and the body is delivered as a stream that
+the consumer pulls one item at a time: the ontology's own annotations first,
+then its axioms.
 
 ## Why two layers
 
 | Concern | Registry (many per process) | Pool (one per process) |
 | --- | --- | --- |
 | Scope | One session's view | Every session's memory |
-| Owns | Import resolution, version choice, import graph | Axiom storage, deduplication, eviction, reload |
+| Owns | Import resolution, version choice, import graph | Storage of ontology annotations and axioms, deduplication, eviction, reload |
 | Identity | `OntologyId` (IRI + optional version IRI), `ImportIri` | `OntologyPool::ContentId` (pool-defined) |
 | Varies by | Catalogs, editor state, pinned versions | Memory budget, storage backend |
 
@@ -82,8 +86,9 @@ All identifiers are newtypes with construction on the type; none is a `String`.
 | `DocumentLocation` | Where a loader reads bytes (file, URL, catalog-mapped IRI, store reference). Machine-dependent; never part of an ordering |
 | `DocumentSyntax` | Functional, OWL/XML, Manchester, RDF/XML, Turtle, N-Triples, JSON-LD (`#[non_exhaustive]`) |
 | `DocumentSource` | A location plus its syntax: what a loader opens, and opens again after eviction |
-| `OntologyHeader` | Declared `OntologyId` and direct imports; bounded by the number of imports |
-| `OpenedDocument<S>` | A header plus the axiom stream `S` that follows it |
+| `OntologyHeader` | Declared `OntologyId` and direct imports; bounded by the number of imports. No ontology annotations |
+| `DocumentItem` | One item of a document's body: `OntologyAnnotation(Box<Annotation>)` or `Axiom(Axiom)` |
+| `OpenedDocument<S>` | A header plus the body stream `S` that follows it |
 | `SourceFingerprint` | What a loader knows about the bytes before decoding: `Digest(ByteDigest)` or `Validator(SourceValidator)` (`#[non_exhaustive]`) |
 | `ByteDigest`, `DigestAlgorithm` | A 256-bit digest of the exact bytes, and its hash function (BLAKE3, SHA-256) |
 | `SourceValidator` | An opaque validator (ETag, modification time and size) in the loader's encoding; meaningful only at its location |
@@ -91,7 +96,7 @@ All identifiers are newtypes with construction on the type; none is a `String`.
 | `DeclarationFacts` | The summary facts of one ontology: each declared IRI with its `EntityKinds` |
 | `DocumentSummary` | A header plus `DeclarationFacts`, read without a declaration context |
 | `DeclarationLookupError`, `PoolFailure` | Boxed errors of a declaration context and of a pool, for generic code that cannot name them |
-| `OntologyHandle<C>` | The stub: `OntologyId`, the pool's content identity `C`, and the `DocumentSource` to reload from. Valid whether or not the axioms are resident |
+| `OntologyHandle<C>` | The stub: `OntologyId`, the pool's content identity `C`, and the `DocumentSource` to reload from. Valid whether or not the body is resident |
 | `Residency` | `Resident` or `Evicted`; a snapshot |
 | `Admission<P>` | What `admit` returns: a pin and the document's header |
 | `ImportComponent<C>` | A strongly connected component of the import graph; `is_cycle()` |
@@ -186,8 +191,8 @@ Why not plain `async fn` in the trait:
 ```rust
 pub trait OntologyLoader: Send + Sync {
     type Error: std::error::Error + Send + Sync + 'static;
-    type Axioms<D: DeclarationContext + 'static>:
-        Stream<Item = Result<Axiom, Self::Error>> + Send + Unpin;
+    type Items<D: DeclarationContext + 'static>:
+        Stream<Item = Result<DocumentItem, Self::Error>> + Send + Unpin;
 
     fn locate(&self, import: &ImportIri)
         -> impl Future<Output = Result<Option<DocumentSource>, Self::Error>> + Send;
@@ -196,7 +201,7 @@ pub trait OntologyLoader: Send + Sync {
     fn summarize(&self, source: &DocumentSource)
         -> impl Future<Output = Result<DocumentSummary, Self::Error>> + Send;
     fn open<D: DeclarationContext + 'static>(&self, source: &DocumentSource, declarations: D)
-        -> impl Future<Output = Result<OpenedDocument<Self::Axioms<D>>, Self::Error>> + Send;
+        -> impl Future<Output = Result<OpenedDocument<Self::Items<D>>, Self::Error>> + Send;
 }
 ```
 
@@ -208,13 +213,64 @@ Catalogs, file systems, HTTP, block stores and codecs plug in here.
 - `summarize` reads the header and the declared entities without a
   declaration context. Declarations never need one, so the summary can be
   read before the imports are resolved, and it equals the `Declaration`
-  axioms the body yields under any context.
-- `open` yields the header, then the body as a stream decoded under the
-  declaration context `D` and never materialized. The stream owns `D`, so it
+  axioms the body yields under any context. It keeps no ontology
+  annotation.
+- `open` yields the header, then the body as a stream of `DocumentItem`s
+  decoded under the declaration context `D` and never materialized: every
+  ontology annotation first, then the axioms. The stream owns `D`, so it
   borrows nothing from the caller.
 
 A syntax whose imports can only be known after the body may need two passes
 over the bytes, never a materialized body.
+
+### Ontology annotations
+
+An ontology carries annotations of its own (Structural Specification §3.5):
+labels, licences, change notes. Each may itself be annotated. A consumer that
+validates or displays an ontology needs them, so the contracts must deliver
+them. Three shapes were weighed:
+
+| Shape | Verdict |
+| --- | --- |
+| A list inside `OntologyHeader` | Rejected. A header is kept on the stub after eviction, travels in every `Admission` and `DocumentSummary`, and is cloned freely. It must stay small. An ontology's annotations are not: FIBO headers carry dozens, with long literals, and change notes grow without bound. A list in the header would also be the one place where the contracts hand over unbounded data outside a stream. |
+| A separate stream per handle (`ontology_annotations(handle)`) | Rejected. Reading one document would take two streams and, for a document that is not resident (evicted, or larger than the budget), two passes over its bytes. Every pool would need a second storage, accounting, eviction and reload path beside the one for axioms, and every trait a second associated stream type. |
+| Part of the body stream, before the axioms | **Chosen.** |
+
+The body of an opened document is a stream of `DocumentItem`:
+
+```rust
+pub enum DocumentItem {
+    OntologyAnnotation(Box<Annotation>),   // with its nested annotations
+    Axiom(Axiom),
+}
+```
+
+Rules:
+
+- **Annotations before axioms.** A body yields every ontology annotation
+  before its first axiom. The Functional-Style and OWL/XML grammars put
+  them there. In the RDF syntaxes they are triples of the ontology node,
+  which a loader reads before the rest of the graph; it holds back the few
+  axioms that node itself yields until the node's last annotation.
+- **One at a time, with back-pressure**, like axioms. An annotation list
+  larger than memory is streamed, never collected.
+- **Annotations only, for free.** Because of the order, a consumer that wants
+  only the annotations (an editor's header panel) stops pulling at the first
+  axiom; nothing after it is decoded. This is what a separate stream would
+  have offered, without its cost.
+- **Axioms only.** A consumer that wants only axioms skips the leading
+  annotation items; `DocumentItem::into_axiom` does it per item.
+- **Nested annotations survive.** The item holds the model's `Annotation`,
+  whose `annotations()` are its annotations, recursively.
+- **One accounting.** A pool counts, evicts, reloads and verifies ontology
+  annotations with the axioms of the same content: they are items of one
+  body under one `ContentId`. Equal `ContentId` values guarantee equal
+  annotations as well as equal axioms.
+- **Not summary facts.** `summarize` neither returns nor needs them, so it
+  never decodes a body to find them, and a stub never holds them.
+
+The annotation variant is boxed because annotations are rare in a body: an
+item stays the size of an axiom and no axiom pays an allocation.
 
 ### Fingerprints and content identity
 
@@ -231,11 +287,11 @@ decoding:
 
 `ContentId` stays the pool's associated type; the fingerprint is an input to
 it, not a replacement for it. A pool **may derive** `ContentId` from a
-fingerprint when the decoded axioms are a function of what the fingerprint
+fingerprint when the decoded body is a function of what the fingerprint
 covers:
 
 - from a `Digest`, combined with the `DocumentSyntax`, when decoding is
-  deterministic: equal bytes in the same syntax decode to equal axioms.
+  deterministic: equal bytes in the same syntax decode to an equal body.
   Anonymous individuals must then be scoped per document with labels taken
   from the document (or derived deterministically from it), never fresh
   labels per load, or a reload of unchanged bytes would decode differently;
@@ -244,7 +300,7 @@ covers:
   locations.
 
 A pool **must fall back** to identifying decoded content (hashing the
-header and the axiom stream in a canonical encoding, as the first reference
+header and the body stream in a canonical encoding, as the first reference
 pool did) when:
 
 - the loader gives only a validator and the pool needs to deduplicate
@@ -252,15 +308,15 @@ pool did) when:
 - decoding is not a function of the bytes: a loader that labels anonymous
   individuals per load, or a loader that normalises content in a way that
   depends on its configuration;
-- the pool promises identical axioms for content that arrives in different
+- the pool promises an identical body for content that arrives in different
   syntaxes or encodings.
 
 Decoding also depends on the declaration context (see below). A pool that
-derives `ContentId` from bytes therefore keys the decoded axioms it shares by
+derives `ContentId` from bytes therefore keys the decoded bodies it shares by
 the content *and* the context's scope, or verifies that one content is only
 ever decoded under one scope. Both reference behaviours are allowed; the
-contract is only that equal `ContentId` values never yield different axioms
-from one `axioms` call to the next for the same scope.
+contract is only that equal `ContentId` values never yield different items
+from one `items` call to the next for the same scope.
 
 ### DeclarationContext: declarations from the imports closure
 
@@ -278,16 +334,16 @@ registry supplies the missing declarations when an ontology is opened:
 
 1. During `admit`, the pool records the document's `DeclarationFacts` on its
    stub, from `OntologyLoader::summarize`. A pool may also record them while
-   it streams a load, with `DeclarationFacts::observe(&axiom)` on each axiom;
+   it streams a load, with `DeclarationFacts::observe_item(&item)` on each item;
    both produce the same facts.
 2. The facts are summary facts: they survive eviction with the stub. Their
    size is bounded by one document's declarations, never by its other
    axioms.
 3. `OntologyPool::declarations(scope)` builds a context over a set of stubs:
-   the union of their facts. It never loads or reloads axioms.
+   the union of their facts. It never loads or reloads a body.
 4. `OntologyRegistry::declarations(handle)` picks the scope: the stubs of the
    handle's imports closure, without the handle itself. The default
-   `OntologyRegistry::axioms` passes that context to `OntologyPool::axioms`,
+   `OntologyRegistry::items` passes that context to `OntologyPool::items`,
    which passes it to `OntologyLoader::open`.
 
 Because the facts come from `summarize`, which needs no context, every
@@ -295,7 +351,7 @@ member of an import cycle has its facts before any member is decoded, and
 the context of an ontology is the same on its first load and on every
 reload.
 
-The context is a value owned by the axiom stream (`Clone + 'static`, usually
+The context is a value owned by the body stream (`Clone + 'static`, usually
 an `Arc` over the scope's facts), so a stream that is pulled long after
 `open` returned borrows nothing.
 
@@ -310,7 +366,7 @@ reader's error `E`. `NoDeclarations` is the empty context.
 ```rust
 pub trait OntologyPool: Send + Sync {
     type ContentId: Clone + Eq + Ord + Hash + Debug + Send + Sync + 'static;
-    type Axioms<'p, E>: Stream<Item = Result<Axiom, RegistryError<E, Self::ContentId>>>
+    type Items<'p, E>: Stream<Item = Result<DocumentItem, RegistryError<E, Self::ContentId>>>
         + Send + Unpin + 'p where Self: 'p, E: 'p;
     type Pin: OntologyPin<Self::ContentId>;
     type Declarations: DeclarationContext + Clone + 'static;
@@ -319,16 +375,16 @@ pub trait OntologyPool: Send + Sync {
         -> impl Future<Output = RegistryResult<Admission<Self::Pin>, L::Error, Self::ContentId>> + Send;
     fn declarations<'h>(&self, scope: impl IntoIterator<Item = &'h OntologyHandle<Self::ContentId>>)
         -> Self::Declarations;
-    fn axioms<'p, L: OntologyLoader>(&'p self, loader: &'p L, handle: &'p OntologyHandle<Self::ContentId>,
-                                     declarations: Self::Declarations)
-        -> impl Future<Output = RegistryResult<Self::Axioms<'p, L::Error>, L::Error, Self::ContentId>> + Send;
+    fn items<'p, L: OntologyLoader>(&'p self, loader: &'p L, handle: &'p OntologyHandle<Self::ContentId>,
+                                    declarations: Self::Declarations)
+        -> impl Future<Output = RegistryResult<Self::Items<'p, L::Error>, L::Error, Self::ContentId>> + Send;
     fn residency(&self, handle: &OntologyHandle<Self::ContentId>) -> Residency;
     fn pin(&self, handle: &OntologyHandle<Self::ContentId>) -> Self::Pin;
 }
 ```
 
 **Content identity is an associated type.** Contract: equal `ContentId` values
-guarantee identical axiom content, and `ContentId` is the pool's deduplication
+guarantee identical ontology annotations and axioms, and `ContentId` is the pool's deduplication
 key. Pools store content differently, so the natural identity differs:
 
 - The reference pool derives a BLAKE3-256 newtype, `DocumentDigest`, from
@@ -383,7 +439,7 @@ pub type ContentOf<R> = <<R as OntologyRegistry>::Pool as OntologyPool>::Content
 pub type LoaderErrorOf<R> = <<R as OntologyRegistry>::Loader as OntologyLoader>::Error;
 pub type RegistryErrorOf<R> = RegistryError<LoaderErrorOf<R>, ContentOf<R>>;
 pub type DeclarationsOf<R> = <<R as OntologyRegistry>::Pool as OntologyPool>::Declarations;
-pub type PoolAxiomsOf<'r, R> = <<R as OntologyRegistry>::Pool as OntologyPool>::Axioms<'r, LoaderErrorOf<R>>;
+pub type PoolItemsOf<'r, R> = <<R as OntologyRegistry>::Pool as OntologyPool>::Items<'r, LoaderErrorOf<R>>;
 
 pub trait OntologyRegistry: Send + Sync {
     type Pool: OntologyPool;
@@ -395,9 +451,9 @@ pub trait OntologyRegistry: Send + Sync {
         -> impl Future<Output = Result<Resolution<ContentOf<Self>>, RegistryErrorOf<Self>>> + Send;
     fn declarations(&self, handle: &OntologyHandle<ContentOf<Self>>)
         -> Result<DeclarationsOf<Self>, RegistryErrorOf<Self>>;
-    fn axioms<'r>(&'r self, handle: &'r OntologyHandle<ContentOf<Self>>)
-        -> impl Future<Output = Result<PoolAxiomsOf<'r, Self>, RegistryErrorOf<Self>>> + Send
-    { /* self.pool().axioms(self.loader(), handle, self.declarations(handle)?) */ }
+    fn items<'r>(&'r self, handle: &'r OntologyHandle<ContentOf<Self>>)
+        -> impl Future<Output = Result<PoolItemsOf<'r, Self>, RegistryErrorOf<Self>>> + Send
+    { /* self.pool().items(self.loader(), handle, self.declarations(handle)?) */ }
 }
 ```
 
@@ -421,7 +477,7 @@ impl<C: Clone + Eq + Ord + Hash> ImportGraphBuilder<C> {
 The strongly-connected-component condensation is pure, so it ships here once
 instead of in every implementation. It is iterative (Tarjan with an explicit
 work stack, no recursion), linear in the reachable ontologies and imports, and
-holds handles only, never axioms. Ontologies are identified by (ontology ID,
+holds handles only, never annotations or axioms. Ontologies are identified by (ontology ID,
 content identity): the same content admitted from two locations is one
 ontology. Ontologies not reachable from the root are left out. The result is
 the same for the same edges whatever order they were added in. `build` also
@@ -456,13 +512,14 @@ across machines and CI.
    facts. A pool that derives `ContentId` from decoded content decodes here;
    one that derives it from the fingerprint may defer decoding to the first
    read.
-3. **Stream.** Consumers call `axioms(handle)` and pull. The registry passes
-   the handle's declaration context; the pool decodes under it if the axioms
-   are not resident. Back-pressure is the stream's: the next axiom is
-   produced only when the consumer asks.
+3. **Stream.** Consumers call `items(handle)` and pull. The registry passes
+   the handle's declaration context; the pool decodes under it if the body
+   is not resident. The ontology annotations come first, then the axioms.
+   Back-pressure is the stream's: the next item is produced only when the
+   consumer asks.
 4. **Evict.** In its own background work, the pool may evict any ontology that
    has no active stream. The handle stays valid; `residency` reports `Evicted`.
-5. **Reload.** The next `axioms(handle)` reopens `handle.source()` through the
+5. **Reload.** The next `items(handle)` reopens `handle.source()` through the
    caller's loader; the pool re-derives its `ContentId` and checks it. A pool
    whose `ContentId` comes from the fingerprint checks before decoding. The
    declaration context comes from stub facts, so nothing else is reloaded.
@@ -473,6 +530,7 @@ across machines and CI.
 
 A stub carries `DeclarationFacts`: each declared IRI with its
 `EntityKinds`. They serve the declaration context and survive eviction.
+Ontology annotations are never stub facts; they are evicted with the axioms.
 Further facts (per-`AxiomKind` counts, for example) can be added to
 `DocumentSummary` later without changing the traits.
 
@@ -493,9 +551,10 @@ where R: OntologyRegistry, C: ClosureCheck<ScopedAxiom>
     report(resolution.diagnostics());
     for component in resolution.graph().components_in_dependency_order() {
         for handle in component.members() {
-            let axioms = registry.axioms(handle).await?;
-            // observe each axiom; stop as soon as `check.is_decided()`
-            check = check.observe_stream(handle, axioms).await?;
+            let items = registry.items(handle).await?;
+            // observe each ontology annotation and axiom; stop as soon as
+            // `check.is_decided()`
+            check = check.observe_stream(handle, items).await?;
         }
     }
     check.finish().await.map_err(Into::into)
@@ -506,7 +565,7 @@ where R: OntologyRegistry, C: ClosureCheck<ScopedAxiom>
 stream into an existing check without finishing it. Members of a cycle are
 visited consecutively in the identity order above.
 
-A check that needs a second look at an earlier ontology calls `axioms(handle)`
+A check that needs a second look at an earlier ontology calls `items(handle)`
 again. That may reload, which is allowed. Doing it in a tight loop is what
 thrash detection catches.
 

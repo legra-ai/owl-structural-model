@@ -74,8 +74,9 @@ The crate keeps the structural layer explicit:
 - `OntologyId` represents anonymous, named, and versioned ontology identity.
 - `OntologyPatch` represents a non-empty ordered sequence of changes to one ontology.
 - `OntologyRegistry`, `OntologyPool`, `OntologyPin` and `OntologyLoader` define
-  the asynchronous contracts for import resolution and shared, evictable axiom
-  storage. Axioms flow as streams with back-pressure; no contract requires an
+  the asynchronous contracts for import resolution and shared, evictable
+  ontology storage. Ontology annotations and axioms flow as streams with
+  back-pressure; no contract requires an
   ontology in memory. `ImportGraphBuilder` condenses an imports closure, cycles
   included, into components in dependency order. Each pool defines its own
   content identity. The crate defines these contracts only; see

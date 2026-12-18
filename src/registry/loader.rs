@@ -3,10 +3,9 @@
 use futures_core::Stream;
 
 use super::{
-    DeclarationContext, DocumentSource, DocumentSummary, ImportIri, OpenedDocument,
+    DeclarationContext, DocumentItem, DocumentSource, DocumentSummary, ImportIri, OpenedDocument,
     SourceFingerprint,
 };
-use crate::Axiom;
 
 /// Locates and decodes ontology documents: catalogs, file systems, HTTP,
 /// block stores and syntax codecs plug in here.
@@ -16,9 +15,10 @@ use crate::Axiom;
 pub trait OntologyLoader: Send + Sync {
     /// Why locating or decoding failed.
     type Error: std::error::Error + Send + Sync + 'static;
-    /// The decoded axioms of one document, pulled with back-pressure. The
-    /// stream owns the declaration context it decodes under.
-    type Axioms<D: DeclarationContext + 'static>: Stream<Item = Result<Axiom, Self::Error>>
+    /// The decoded body of one document, pulled with back-pressure: every
+    /// ontology annotation, then the axioms. The stream owns the
+    /// declaration context it decodes under.
+    type Items<D: DeclarationContext + 'static>: Stream<Item = Result<DocumentItem, Self::Error>>
         + Send
         + Unpin;
 
@@ -38,18 +38,20 @@ pub trait OntologyLoader: Send + Sync {
     ) -> impl Future<Output = Result<SourceFingerprint, Self::Error>> + Send;
 
     /// Read a document's header and the entities it declares, without a
-    /// declaration context and without materializing the other axioms.
+    /// declaration context and without materializing the ontology
+    /// annotations or the other axioms.
     fn summarize(
         &self,
         source: &DocumentSource,
     ) -> impl Future<Output = Result<DocumentSummary, Self::Error>> + Send;
 
-    /// Open a document: the header first, then the axiom body as a stream
+    /// Open a document: the header first, then the body as a stream
     /// decoded under `declarations`, the declarations of its imports
-    /// closure. The body is never materialized.
+    /// closure. The body yields every ontology annotation before the first
+    /// axiom and is never materialized.
     fn open<D: DeclarationContext + 'static>(
         &self,
         source: &DocumentSource,
         declarations: D,
-    ) -> impl Future<Output = Result<OpenedDocument<Self::Axioms<D>>, Self::Error>> + Send;
+    ) -> impl Future<Output = Result<OpenedDocument<Self::Items<D>>, Self::Error>> + Send;
 }

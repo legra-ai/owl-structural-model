@@ -16,7 +16,7 @@ use super::EntityKinds;
 /// [`DeclarationFacts`](super::DeclarationFacts) a pool keeps on its stubs,
 /// so a lookup never reloads an evicted ontology.
 ///
-/// The context is owned by the axiom stream it serves, so implementations
+/// The context is owned by the body stream it serves, so implementations
 /// are cheap to clone (typically an `Arc`) and `'static`.
 pub trait DeclarationContext: Send + Sync {
     /// The kinds `entity` is declared as outside the document; empty when

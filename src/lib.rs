@@ -53,11 +53,11 @@ pub use property_chain::{ObjectPropertyChain, SubObjectPropertyExpression};
 pub use rdf_structural_model::{BlankNodeId, Literal as OwlLiteral};
 pub use registry::{
     Admission, ByteDigest, ContentOf, DeclarationContext, DeclarationFacts, DeclarationLookupError,
-    DeclarationsOf, DigestAlgorithm, DocumentLocation, DocumentSource, DocumentSummary,
-    DocumentSyntax, EntityKinds, ImportComponent, ImportGraph, ImportGraphBuilder,
+    DeclarationsOf, DigestAlgorithm, DocumentItem, DocumentLocation, DocumentSource,
+    DocumentSummary, DocumentSyntax, EntityKinds, ImportComponent, ImportGraph, ImportGraphBuilder,
     ImportGraphError, ImportIri, LoaderErrorOf, NoDeclarations, OntologyHandle, OntologyHeader,
     OntologyLoader, OntologyPin, OntologyPool, OntologyRegistry, OntologyVariant, OpenedDocument,
-    PoolAxiomsOf, PoolFailure, RegistryDiagnostic, RegistryError, RegistryErrorOf, RegistryResult,
+    PoolFailure, PoolItemsOf, RegistryDiagnostic, RegistryError, RegistryErrorOf, RegistryResult,
     Residency, Resolution, SourceFingerprint, SourceValidator,
 };
 pub use unary_data_range::UnaryDataRange;
