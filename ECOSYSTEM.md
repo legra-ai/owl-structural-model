@@ -18,6 +18,7 @@ does not maintain a second task list or release-status table.
 | RDF reasoning semantics, rule catalogs, datatype recognition and shared fixtures | [rdf-reasoning](https://legra-ai.github.io/rdf-reasoning/) |
 | Datalog program representation and validation contracts | [datalog-structural-model](https://legra-ai.github.io/datalog-structural-model/) |
 | Ontology loading, import resolution and shared axiom storage | Contracts in [owl-structural-model](docs/ontology-registry.md); reference implementation in owl-ontology-pool |
+| Results of the OWL and RDF crates on the approved W3C OWL 2 test cases, with test-case errata | [owl2-conformance](https://legra-ai.github.io/owl2-conformance/) |
 | SHACL structural values | [shacl-structural-model](https://legra-ai.github.io/shacl-structural-model/) |
 | Execution, storage boundaries and reasoning acceptance | [inference-engine](https://legra-ai.github.io/inference-engine/), its [architecture contract](https://github.com/legra-ai/inference-engine/blob/main/docs/adr/0001-datalog-kernel-storage-and-graph-scope.md) and [conformance guide](https://github.com/legra-ai/inference-engine/blob/main/docs/conformance.md) |
 
