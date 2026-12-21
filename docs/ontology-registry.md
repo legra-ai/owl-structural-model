@@ -795,7 +795,7 @@ contract; all of it saves time.
 
 **Reading a stored RDF graph with `owl-rdf-mapping`.** The mapper offers two
 routes, and only one suits a store that answers subject, predicate and
-object lookups. (Checked against `owl-rdf-mapping` 0.0.24.)
+object lookups. (Checked against `owl-rdf-mapping` 0.0.25.)
 
 - `index::QuadIndex` is **not** a thin adapter over such a store. It is a
   sealed index "sorted by (graph, `PhaseRank`, subject)". An implementation
@@ -810,7 +810,8 @@ object lookups. (Checked against `owl-rdf-mapping` 0.0.24.)
   works. `RdfRead` has one required method, `query(pattern, max_term_bytes)`,
   returning a lazy cursor of distinct matching triples. The mapper asks only
   for the whole graph, for a subject with an optional predicate and object,
-  and for `(?, owl:annotatedSource, x)`. `DocumentReader::new(&graph,
+  and for `(?, owl:annotatedSource, x)`. Wrap the store in a
+  `TrackedGraph` (see "Left-over triples" below); `DocumentReader::new(&graph,
   &declarations, &limits, &cancellation)` then yields one item per main
   triple, in scan order, holding the scan cursor and one item's worth of
   bounded work (`Limits`).
@@ -821,13 +822,32 @@ the ontology header arrives when the scan reaches it, not first; and unless
 a second scan of the graph. A store that can serve the ontology node first
 should say so.
 
-**Left-over triples.** The mapper can report triples that no axiom used
-(`MappingError::Unconsumed`) only when the reader's backend keeps a mark per
-triple (the `RdfRead` hooks `begin_consumption`, `end_consumption`,
-`hold_scanned`, `consume_scanned`, `unconsumed`). Only the index route keeps
-them, as one bit per entry over its dense numbering; that grows with the
-graph, though it can spill to disk. A backend without marks reports no
-left-overs at all: a triple no root reaches is skipped without an error.
+**Left-over triples.** A document graph must be used up completely: a
+triple that no axiom, annotation or header item used is reported as its own
+refusal (`MappingError::Unconsumed`), never dropped. For that the reader
+needs to know which triples were used, so `DocumentReader` reads a
+`ConsumptionRead`, not a bare `RdfRead`. There are three:
+
+- `index::IndexedGraph` (the index route) keeps one bit per entry over its
+  dense numbering; that grows with the graph, in memory beside an in-memory
+  index or in a spill file beside a disk-resident one.
+- `TrackedGraph::new(store, &LeftoverSpill::new(sorter, directory), budget)`
+  adds the same check to any `RdfRead`, with no extra method for the store
+  to implement and no demand on its scan order. It logs each scanned triple
+  to a file, sorts 32-byte triple identities through `sort-governor`, finds
+  the unused triples with one merge when the scan has ended, and serves
+  them in bounded windows. Nothing it holds in memory grows with the graph;
+  the log on disk is about the size of the document. Plan for the time: on
+  a document of 1.2 million triples the read took about 2.6 times as long as
+  without the check (3.3 times with the sorts held to 16 MiB).
+- `WithoutLeftoverDetection::new(store)` skips the check, by name. A triple
+  no root reaches is then skipped without a report.
+
+Both checked routes report the same refusals for the same graph. After the
+stream has ended, `DocumentReader::coverage()` returns `Complete` for the
+first two and `LeftoversUnchecked` for the third, so a caller that needs a
+completely mapped document can require `Complete` in its types. `RdfRead`
+itself no longer has consumption hooks; a store implements only `query`.
 
 The consequence for imports: a construct whose triples are split across two
 documents is refused only when the local half has a root and that root's
