@@ -73,11 +73,15 @@ impl SourceValidator {
     }
 }
 
-/// What a loader knows about a document's bytes before decoding them.
+/// What a loader of byte documents knows about a document's bytes before
+/// decoding them: the stock [`OntologyLoader::Fingerprint`](super::OntologyLoader::Fingerprint)
+/// for files and HTTP. A loader over a store that already identifies
+/// content names its own fingerprint type instead.
 ///
-/// A pool compares fingerprints to deduplicate admissions and to verify
-/// reloads without decoding. See `docs/ontology-registry.md` for when a pool
-/// may derive its content identity from a fingerprint.
+/// A pool derives its content identity from a fingerprint
+/// ([`FromFingerprint`](super::FromFingerprint)) to deduplicate admissions
+/// and to verify reloads without decoding. See `docs/ontology-registry.md`
+/// for when that derivation is sound.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[non_exhaustive]
 pub enum SourceFingerprint {

@@ -4,15 +4,20 @@ use std::collections::HashMap;
 
 use iri_rfc3987::Iri;
 
-use super::DocumentItem;
-use super::EntityKinds;
+use super::{DeclarationContext, DeclarationLookupError, DocumentItem, EntityKinds};
 use crate::{Axiom, Entity};
 
-/// The entities one ontology document declares, with their kinds.
+/// The entities one ontology document declares, with their kinds, held in
+/// memory: the in-memory [`DeclarationContext`] of one document.
 ///
-/// Its size is bounded by the document's `Declaration` axioms, never by its
-/// other axioms. A pool keeps it on the stub, so it survives eviction and
-/// answers declaration lookups without reloading the ontology.
+/// One entry per declared entity, so its size grows with the document's
+/// `Declaration` axioms (never with its other axioms). A pool that keeps it
+/// on a stub keeps that memory for as long as the stub lives; it answers
+/// declaration lookups at once, without reloading the ontology. It is one
+/// implementation, not the required one: a loader whose documents declare
+/// more than should stay in memory names a storage-backed
+/// [`OntologyLoader::Declarations`](super::OntologyLoader::Declarations)
+/// instead.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DeclarationFacts {
     // bounded: the declarations of one document.
@@ -69,6 +74,15 @@ impl DeclarationFacts {
     /// Every declared IRI with its kinds, in no particular order.
     pub fn iter(&self) -> impl Iterator<Item = (&Iri<String>, EntityKinds)> {
         self.kinds.iter().map(|(iri, kinds)| (iri, *kinds))
+    }
+}
+
+impl DeclarationContext for DeclarationFacts {
+    fn declared_kinds(
+        &self,
+        entity: &Iri<String>,
+    ) -> impl Future<Output = Result<EntityKinds, DeclarationLookupError>> + Send {
+        std::future::ready(Ok(self.kinds_of(entity)))
     }
 }
 

@@ -3,7 +3,8 @@
 use super::{DocumentLocation, ImportIri};
 use crate::OntologyId;
 
-/// The concrete syntax of an ontology document.
+/// How an ontology document is written down: a concrete syntax, or none
+/// when the document is a graph already held in a store.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum DocumentSyntax {
@@ -21,6 +22,40 @@ pub enum DocumentSyntax {
     NTriples,
     /// JSON-LD.
     JsonLd,
+    /// An RDF graph held in a store, already parsed: there is no text and
+    /// no concrete syntax. The [`DocumentLocation`] names the graph in the
+    /// store.
+    StoredGraph,
+}
+
+impl DocumentSyntax {
+    /// Whether the document is an RDF graph, in a concrete RDF syntax or
+    /// stored: its axioms are read by the RDF reverse mapping.
+    #[must_use]
+    pub const fn is_rdf(self) -> bool {
+        matches!(
+            self,
+            Self::RdfXml | Self::Turtle | Self::NTriples | Self::JsonLd | Self::StoredGraph
+        )
+    }
+
+    /// Whether the document is text in a concrete syntax, which a parser
+    /// reads; `false` for a stored graph.
+    #[must_use]
+    pub const fn is_text(self) -> bool {
+        !matches!(self, Self::StoredGraph)
+    }
+
+    /// Whether decoding depends on the declaration context: the RDF
+    /// reverse mapping types entities from declarations that may sit in an
+    /// imported ontology, while the Functional-Style, OWL/XML and
+    /// Manchester grammars say what each entity is. A pool that shares one
+    /// decoded body between readers keys it by the context when this is
+    /// `true`.
+    #[must_use]
+    pub const fn decodes_under_declarations(self) -> bool {
+        self.is_rdf()
+    }
 }
 
 /// A located document that a loader can open, and open again after eviction.
@@ -83,7 +118,7 @@ impl OntologyHeader {
 }
 
 /// An opened document: its header and the stream of its body, the ontology
-/// annotations followed by the axioms.
+/// annotations and the axioms.
 #[derive(Debug)]
 pub struct OpenedDocument<S> {
     header: OntologyHeader,

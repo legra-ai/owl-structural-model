@@ -79,7 +79,9 @@ The crate keeps the structural layer explicit:
   back-pressure; no contract requires an
   ontology in memory. `ImportGraphBuilder` condenses an imports closure, cycles
   included, into components in dependency order. Each pool defines its own
-  content identity. The crate defines these contracts only; see
+  content identity, derived from its loaders' fingerprints by a typed
+  conversion, and declarations of imported ontologies are looked up
+  asynchronously, from memory or from the implementation's own storage. The crate defines these contracts only; see
   [the registry design](docs/ontology-registry.md).
 
 It does not parse files, perform I/O, access a graph store, run a reasoner,

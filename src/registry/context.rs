@@ -1,23 +1,35 @@
 //! Declarations made outside the document being decoded.
 
-use std::{error::Error, fmt};
+use std::{error::Error, fmt, sync::Arc};
 
 use iri_rfc3987::Iri;
 
 use super::EntityKinds;
 
-/// Asynchronous lookup of the declarations made outside one document,
-/// in the ontologies of its imports closure.
+/// Asynchronous lookup of declarations: which entity kinds an IRI is
+/// declared as, in one document or in a set of documents.
 ///
 /// Some syntaxes cannot be decoded from one document alone: the RDF reverse
 /// mapping types properties, classes and datatypes from their declarations,
 /// which may sit in an imported ontology. A registry supplies the context
-/// when an ontology is opened; it is backed by the
-/// [`DeclarationFacts`](super::DeclarationFacts) a pool keeps on its stubs,
-/// so a lookup never reloads an evicted ontology.
+/// of an ontology's imports closure when the ontology is opened.
 ///
-/// The context is owned by the body stream it serves, so implementations
-/// are cheap to clone (typically an `Arc`) and `'static`.
+/// The trait is used at two levels. A loader describes **one document's**
+/// declarations with it ([`OntologyLoader::Declarations`](super::OntologyLoader::Declarations)),
+/// and a pool describes **a scope of documents** with it
+/// ([`OntologyPool::Declarations`](super::OntologyPool::Declarations)). An
+/// implementation answers from wherever the declarations live:
+///
+/// - [`DeclarationFacts`](super::DeclarationFacts) answers from a map in
+///   memory, one entry per declared entity;
+/// - an implementation over a store awaits a lookup in that store, and
+///   holds no more than a reference to it.
+///
+/// Either way a lookup should not decode an ontology's body again where
+/// the implementation can avoid it.
+///
+/// A scope context is owned by the body stream it serves, so it is cheap to
+/// clone (typically an `Arc`) and `'static`.
 pub trait DeclarationContext: Send + Sync {
     /// The kinds `entity` is declared as outside the document; empty when
     /// it is not declared there.
@@ -25,6 +37,15 @@ pub trait DeclarationContext: Send + Sync {
         &self,
         entity: &Iri<String>,
     ) -> impl Future<Output = Result<EntityKinds, DeclarationLookupError>> + Send;
+}
+
+impl<T: DeclarationContext + ?Sized> DeclarationContext for Arc<T> {
+    fn declared_kinds(
+        &self,
+        entity: &Iri<String>,
+    ) -> impl Future<Output = Result<EntityKinds, DeclarationLookupError>> + Send {
+        (**self).declared_kinds(entity)
+    }
 }
 
 /// No declarations outside the document: the context of a root without

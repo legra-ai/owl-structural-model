@@ -1,10 +1,14 @@
 //! The value types of the registry contracts.
 
 use iri_rfc3987::Iri;
+use std::{sync::Arc, time::Duration};
+
 use owl_structural_model::{
-    Annotation, AnnotationValue, Axiom, AxiomAnnotations, ByteDigest, DeclarationContext,
-    DeclarationFacts, DeclarationLookupError, DigestAlgorithm, DocumentItem, DocumentSyntax,
-    Entity, EntityKind, EntityKinds, NoDeclarations, SourceFingerprint, SourceValidator,
+    Annotation, AnnotationValue, ApproxBytes, Axiom, AxiomAnnotations, ByteDigest,
+    DeclarationContext, DeclarationFacts, DeclarationLookupError, DigestAlgorithm, DocumentItem,
+    DocumentLocation, DocumentSource, DocumentSyntax, Entity, EntityKind, EntityKinds,
+    FromFingerprint, MemoryBudget, NoDeclarations, OntologyId, RegistryError, SourceFingerprint,
+    SourceValidator, ThrashCause, ThrashReport,
 };
 
 fn iri(value: &str) -> Iri<String> {
@@ -135,4 +139,122 @@ fn a_lookup_error_keeps_its_cause() {
 #[test]
 fn json_ld_is_a_document_syntax() {
     assert_ne!(DocumentSyntax::JsonLd, DocumentSyntax::Turtle);
+}
+
+#[test]
+fn a_stored_graph_is_an_rdf_document_without_a_concrete_syntax() {
+    let stored = DocumentSyntax::StoredGraph;
+    assert!(stored.is_rdf());
+    assert!(!stored.is_text());
+    assert!(stored.decodes_under_declarations());
+    for text in [
+        DocumentSyntax::RdfXml,
+        DocumentSyntax::Turtle,
+        DocumentSyntax::NTriples,
+        DocumentSyntax::JsonLd,
+    ] {
+        assert!(text.is_rdf() && text.is_text() && text.decodes_under_declarations());
+    }
+    for grammar in [
+        DocumentSyntax::Functional,
+        DocumentSyntax::OwlXml,
+        DocumentSyntax::Manchester,
+    ] {
+        assert!(!grammar.is_rdf() && grammar.is_text());
+        assert!(!grammar.decodes_under_declarations());
+    }
+}
+
+#[tokio::test]
+async fn declaration_facts_are_one_declaration_context_and_shared_ones_are_too() {
+    let party = iri("https://example.org/Party");
+    let facts: DeclarationFacts = [Entity::class(party.clone())].iter().collect();
+    let expected = EntityKinds::empty().with(EntityKind::Class);
+    assert_eq!(
+        facts.declared_kinds(&party).await.expect("answers"),
+        expected
+    );
+    let shared = Arc::new(facts);
+    assert_eq!(
+        shared.declared_kinds(&party).await.expect("answers"),
+        expected
+    );
+}
+
+#[test]
+fn every_type_is_its_own_fingerprint() {
+    let source = DocumentSource::new(
+        DocumentLocation::new(iri("urn:example:graph")),
+        DocumentSyntax::StoredGraph,
+    );
+    let composite = ([1_u8; 36], [2_u8; 32]);
+    assert_eq!(
+        <([u8; 36], [u8; 32])>::from_fingerprint(&composite, &source),
+        composite
+    );
+}
+
+fn thrash(size: Option<u64>) -> ThrashReport {
+    ThrashReport::new(
+        6,
+        Duration::from_secs(1),
+        Duration::from_millis(40),
+        MemoryBudget::mebibytes(4),
+    )
+    .with_size(size.map(ApproxBytes::new))
+    .with_resident(ApproxBytes::new(3 << 20))
+}
+
+#[test]
+fn a_thrash_report_tells_a_small_budget_from_a_wrong_visiting_order() {
+    let too_large = thrash(Some(12 << 20));
+    assert_eq!(too_large.cause(), ThrashCause::OntologyExceedsBudget);
+    assert_eq!(too_large.budget(), MemoryBudget::mebibytes(4));
+    assert_eq!(too_large.size(), Some(ApproxBytes::new(12 << 20)));
+    assert_eq!(too_large.resident(), ApproxBytes::new(3 << 20));
+    assert_eq!(too_large.reloads(), 6);
+    assert_eq!(too_large.window(), Duration::from_secs(1));
+    assert_eq!(too_large.load_time(), Duration::from_millis(40));
+    assert_eq!(
+        thrash(Some(1 << 20)).cause(),
+        ThrashCause::EvictedBetweenReads
+    );
+    assert_eq!(thrash(None).cause(), ThrashCause::Unmeasured);
+}
+
+#[test]
+fn a_thrash_error_names_the_ontology_the_reloads_the_window_and_the_budget() {
+    let error: RegistryError<std::convert::Infallible, u64> = RegistryError::Thrashing {
+        ontology: Box::new(OntologyId::named(iri("https://example.org/upper"))),
+        content: 7,
+        report: Box::new(thrash(Some(12 << 20))),
+    };
+    let message = error.to_string();
+    for part in [
+        "https://example.org/upper",
+        "6 reloads in 1s",
+        "budget 4.0 MiB",
+        "3.0 MiB resident",
+        "(12.0 MiB) is larger than the budget",
+    ] {
+        assert!(message.contains(part), "{part:?} missing in {message:?}");
+    }
+    let order = RegistryError::<std::convert::Infallible, u64>::Thrashing {
+        ontology: Box::new(OntologyId::anonymous()),
+        content: 7,
+        report: Box::new(thrash(Some(1 << 20))),
+    };
+    assert!(order.to_string().contains("check the visiting order"));
+}
+
+#[test]
+fn budgets_and_sizes_are_typed_and_saturate() {
+    let budget = MemoryBudget::mebibytes(4);
+    assert_eq!(budget.limit().get(), 4 << 20);
+    assert_eq!(budget.to_string(), "4.0 MiB");
+    assert_eq!(ApproxBytes::new(1) - ApproxBytes::new(2), ApproxBytes::ZERO);
+    assert_eq!(
+        (ApproxBytes::new(u64::MAX) + ApproxBytes::new(1)).get(),
+        u64::MAX
+    );
 }

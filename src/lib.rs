@@ -52,13 +52,14 @@ pub use patch::{OntologyPatch, OntologyPatchOperation};
 pub use property_chain::{ObjectPropertyChain, SubObjectPropertyExpression};
 pub use rdf_structural_model::{BlankNodeId, Literal as OwlLiteral};
 pub use registry::{
-    Admission, ByteDigest, ContentOf, DeclarationContext, DeclarationFacts, DeclarationLookupError,
-    DeclarationsOf, DigestAlgorithm, DocumentItem, DocumentLocation, DocumentSource,
-    DocumentSummary, DocumentSyntax, EntityKinds, ImportComponent, ImportGraph, ImportGraphBuilder,
-    ImportGraphError, ImportIri, LoaderErrorOf, NoDeclarations, OntologyHandle, OntologyHeader,
-    OntologyLoader, OntologyPin, OntologyPool, OntologyRegistry, OntologyVariant, OpenedDocument,
-    PoolFailure, PoolItemsOf, RegistryDiagnostic, RegistryError, RegistryErrorOf, RegistryResult,
-    Residency, Resolution, SourceFingerprint, SourceValidator,
+    Admission, ApproxBytes, ByteDigest, ContentOf, DeclarationContext, DeclarationFacts,
+    DeclarationLookupError, DeclarationsOf, DigestAlgorithm, DocumentItem, DocumentLocation,
+    DocumentSource, DocumentSummary, DocumentSyntax, EntityKinds, FromFingerprint, ImportComponent,
+    ImportGraph, ImportGraphBuilder, ImportGraphError, ImportIri, LoaderErrorOf, MemoryBudget,
+    NoDeclarations, OntologyHandle, OntologyHeader, OntologyLoader, OntologyPin, OntologyPool,
+    OntologyRegistry, OntologyVariant, OpenedDocument, PoolFailure, PoolItemsOf, PoolLoader,
+    RegistryDiagnostic, RegistryError, RegistryErrorOf, RegistryResult, Residency, Resolution,
+    SourceFingerprint, SourceValidator, ThrashCause, ThrashReport,
 };
 pub use unary_data_range::UnaryDataRange;
 pub use vocabulary::{

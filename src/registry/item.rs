@@ -5,9 +5,9 @@ use crate::{Annotation, Axiom};
 /// One item of a document's body: an annotation of the ontology itself, or
 /// an axiom.
 ///
-/// A body stream yields every ontology annotation before its first axiom,
-/// so a consumer that wants only the annotations stops pulling at the first
-/// axiom and never pays for the rest. Ontology annotations are not part of
+/// Ontology annotations and axioms may interleave: a body stream yields
+/// them in the order its source gives them, and a consumer must not assume
+/// that the annotations come first. Ontology annotations are not part of
 /// [`OntologyHeader`](super::OntologyHeader): a header stays on a stub
 /// after eviction and must stay small, while one ontology's annotations
 /// (change notes, long literals) have no bound.
