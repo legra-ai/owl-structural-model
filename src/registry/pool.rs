@@ -32,7 +32,10 @@ pub trait OntologyPool: Send + Sync {
     /// [`Declarations`](super::OntologyLoader::Declarations). It outlives
     /// eviction, so it is either small (a reference into storage) or
     /// memory the pool owns up to (in-memory
-    /// [`DeclarationFacts`](super::DeclarationFacts)).
+    /// [`DeclarationFacts`](super::DeclarationFacts)). It may be an empty
+    /// marker: such a pool asks the loader for each document's lookup when
+    /// it builds a scope's context
+    /// ([`OntologyLoader::declarations`](super::OntologyLoader::declarations)).
     type StubDeclarations: Send + Sync + 'static;
 
     /// The declarations of a set of stubs, as one lookup. Cheap to clone;
@@ -70,7 +73,9 @@ pub trait OntologyPool: Send + Sync {
     /// build it; the lookups themselves are asynchronous as well
     /// ([`DeclarationContext::declared_kinds`]). A pool avoids reloading a
     /// body to answer where it can: from what its stubs keep, or from the
-    /// loader's own storage.
+    /// loader's own storage
+    /// ([`OntologyLoader::declarations`](super::OntologyLoader::declarations)
+    /// gives one document's lookup again).
     ///
     /// # Errors
     ///
