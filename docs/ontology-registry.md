@@ -7,9 +7,12 @@ first version was too narrow: fingerprints before decoding, typed pool
 failures, a declaration context for the RDF syntaxes, JSON-LD, and a missing
 root told apart from a missing import. A second revision (2026-12-18) made
 ontology annotations readable: the body of a document is now a stream of
-`DocumentItem`s, ontology annotations before axioms (see "Ontology
-annotations"). The traits and value types live in this crate;
-implementations live elsewhere.
+`DocumentItem`s (see "Ontology annotations"). A third revision (2026-12-21)
+followed a second, independent implementation, built on a content-addressed
+graph store to test whether the contracts fit before they settle. It worked,
+and it showed six places where the contracts assumed the reference pool's
+choices; "What the second implementation changed" lists them. The traits and
+value types live in this crate; implementations live elsewhere.
 
 ## In plain language
 
@@ -38,8 +41,35 @@ This design separates the two questions into two layers:
 
 Nothing in either layer assumes an ontology is in memory. Every operation that
 may touch a body is asynchronous, and the body is delivered as a stream that
-the consumer pulls one item at a time: the ontology's own annotations first,
-then its axioms.
+the consumer pulls one item at a time: the ontology's own annotations and its
+axioms, in whatever order the source gives them.
+
+Nothing assumes that what is *known about* an ontology is in memory either. To
+read some documents, a tool must know what the imported ontologies declare
+("is `ex:hasPart` an object property?"). That question is asked one name at a
+time and answered asynchronously, so an implementation may keep the answers in
+memory for small ontologies or look them up in its own storage for large ones.
+
+## What the second implementation changed
+
+The reference implementation keeps ontologies as files and decodes them into
+memory. The second one keeps each ontology as a graph in a store, at one
+immutable commit, and reads it through lookups. Six things did not fit, and
+each was fixed in the contract rather than worked around:
+
+| What did not fit | Before | Now |
+| --- | --- | --- |
+| Declarations had to be an in-memory map on every stub, for the pool's lifetime | `DocumentSummary` held `DeclarationFacts`; `OntologyPool::declarations` was synchronous and saw handles only | The loader names its own `Declarations` type, an asynchronous lookup. The pool keeps it on the stub and builds the scope's context asynchronously, with the loader at hand. `DeclarationFacts` is one implementation |
+| A storage identity had to be encoded as bytes inside `SourceFingerprint::Validator` | `fingerprint` returned `SourceFingerprint` only | The loader names its `Fingerprint` type; a pool's `ContentId` is `FromFingerprint` of it, checked by the compiler |
+| No way to say "a graph already in a store" | Seven text syntaxes | `DocumentSyntax::StoredGraph` |
+| A thrash error did not say how much memory the pool had | Reload count, window, load time | `ThrashReport`: those, plus budget, the ontology's size, resident memory and the likely cause |
+| "Annotations before axioms" forced every RDF implementation to hold axioms back without bound | Ordered | Ontology annotations and axioms may interleave |
+| Errors grew past Clippy's `result_large_err` limit with a composite identity | `ContentChanged` held two identities inline | Both boxed |
+
+The reasons are given where each contract is described below. The pool
+machinery itself (shared loads, eviction, budget, thrash detection) turned out
+to be the same in both implementations, so `owl-ontology-pool` now offers it
+generically over the content identity.
 
 ## Why two layers
 
@@ -64,12 +94,13 @@ global pool, singleton, `OnceLock` or `lazy_static`.
 | --- | --- |
 | Traits, value types and the import-graph builder | `owl-structural-model` (this crate), behind no feature flag |
 | Reference implementation: in-process pool, catalog-based registry, codec-backed loaders behind features | `owl-ontology-pool` |
-| Legra implementation on content-addressed blocks | the Legra repository |
+| Second implementation, on a content-addressed graph store | the Legra repository |
 
 The traits are the whole contract: a third party can write a registry, pool or
-loader from this document and the rustdoc alone. The Legra pool is built
-alongside the reference pool, not after it, so the traits are proven against
-Legra's content-addressed blocks before they stabilize.
+loader from this document and the rustdoc alone. The second implementation was
+built alongside the reference pool, not after it, so the traits are proven
+against a store-backed design before they stabilize. Its ontologies are graphs
+at immutable commits, read through lookups, never files.
 
 This crate stays dependency-light. The contracts add one dependency,
 `futures-core` (for `Stream`). There is no async runtime, no I/O, no clock and
@@ -84,17 +115,21 @@ All identifiers are newtypes with construction on the type; none is a `String`.
 | --- | --- |
 | `ImportIri` | The IRI an `Import(...)` directive names: an ontology IRI or a version IRI |
 | `DocumentLocation` | Where a loader reads bytes (file, URL, catalog-mapped IRI, store reference). Machine-dependent; never part of an ordering |
-| `DocumentSyntax` | Functional, OWL/XML, Manchester, RDF/XML, Turtle, N-Triples, JSON-LD (`#[non_exhaustive]`) |
+| `DocumentSyntax` | Functional, OWL/XML, Manchester, RDF/XML, Turtle, N-Triples, JSON-LD, and `StoredGraph` for an RDF graph already held in a store, which has no concrete syntax (`#[non_exhaustive]`). `is_rdf()`, `is_text()` and `decodes_under_declarations()` classify them |
 | `DocumentSource` | A location plus its syntax: what a loader opens, and opens again after eviction |
 | `OntologyHeader` | Declared `OntologyId` and direct imports; bounded by the number of imports. No ontology annotations |
 | `DocumentItem` | One item of a document's body: `OntologyAnnotation(Box<Annotation>)` or `Axiom(Axiom)` |
 | `OpenedDocument<S>` | A header plus the body stream `S` that follows it |
-| `SourceFingerprint` | What a loader knows about the bytes before decoding: `Digest(ByteDigest)` or `Validator(SourceValidator)` (`#[non_exhaustive]`) |
+| `SourceFingerprint` | The stock fingerprint of a loader of byte documents: `Digest(ByteDigest)` or `Validator(SourceValidator)` (`#[non_exhaustive]`). A loader over a store names its own fingerprint type |
+| `FromFingerprint<F>` | Implemented by a pool's content identity for each fingerprint type `F` it can be derived from. Every type is its own fingerprint |
+| `PoolLoader<P>` | "A loader pool `P` can use": implemented automatically, never by hand. One bound instead of two `where` clauses |
 | `ByteDigest`, `DigestAlgorithm` | A 256-bit digest of the exact bytes, and its hash function (BLAKE3, SHA-256) |
 | `SourceValidator` | An opaque validator (ETag, modification time and size) in the loader's encoding; meaningful only at its location |
 | `EntityKinds` | The set of entity kinds one IRI is declared as (punning allows several) |
-| `DeclarationFacts` | The summary facts of one ontology: each declared IRI with its `EntityKinds` |
-| `DocumentSummary` | A header plus `DeclarationFacts`, read without a declaration context |
+| `DeclarationFacts` | The declarations of one ontology held in memory: each declared IRI with its `EntityKinds`. One `DeclarationContext`, not the required one |
+| `DocumentSummary<D>` | A header plus the loader's declarations `D`, read without a declaration context |
+| `ApproxBytes`, `MemoryBudget` | An approximate memory size, and how much of it a pool aims to keep resident |
+| `ThrashReport`, `ThrashCause` | The evidence in a thrash error, and whether the budget or the visiting order is wrong |
 | `DeclarationLookupError`, `PoolFailure` | Boxed errors of a declaration context and of a pool, for generic code that cannot name them |
 | `OntologyHandle<C>` | The stub: `OntologyId`, the pool's content identity `C`, and the `DocumentSource` to reload from. Valid whether or not the body is resident |
 | `Residency` | `Resident` or `Evicted`; a snapshot |
@@ -123,9 +158,9 @@ pub enum RegistryError<E, C> {
     ImportNotFound { importer: Box<OntologyId>, import: Box<ImportIri> },
     ImportGraph(ImportGraphError),
     NotResolved { ontology: Box<OntologyId> },
-    ContentChanged { source_doc: Box<DocumentSource>, expected: C, found: C },
-    Thrashing { ontology: Box<OntologyId>, content: C, reloads: u32,
-                window: Duration, load_time: Duration },
+    NotAdmitted { ontology: Box<OntologyId>, content: C },
+    ContentChanged { source_doc: Box<DocumentSource>, expected: Box<C>, found: Box<C> },
+    Thrashing { ontology: Box<OntologyId>, content: C, report: Box<ThrashReport> },
 }
 
 #[non_exhaustive]
@@ -140,7 +175,16 @@ Large fields are boxed so every `Result` stays small. A missing root
 each other and from a successful load: a missing root is usually a wrong
 argument, a missing import a gap in the catalog. `NotResolved` is a handle
 that no resolution of this registry produced, so its declaration context is
-unknown.
+unknown. `NotAdmitted` is a handle the *pool* does not know: a declaration
+scope that silently left such an ontology out would decode the document
+differently, so the pool refuses instead.
+
+Results stay small whatever the content identity is. A composite identity (a
+commit reference plus a graph reference is 68 bytes in the second
+implementation) made `ContentChanged`, which held two of them inline, 144
+bytes: past Clippy's 128-byte `result_large_err` limit in every function of
+the implementer's code. Both are boxed now, and a test holds the error at or
+under 128 bytes for such an identity.
 
 **Pool failures are boxed, deliberately.** A pool's own operations, such as
 `OntologyPin::release`, fail with the pool's own typed error (`OntologyPin::Error`).
@@ -191,34 +235,45 @@ Why not plain `async fn` in the trait:
 ```rust
 pub trait OntologyLoader: Send + Sync {
     type Error: std::error::Error + Send + Sync + 'static;
+    type Fingerprint: Clone + Eq + Debug + Send + Sync + 'static;
+    type Declarations: DeclarationContext + 'static;
     type Items<D: DeclarationContext + 'static>:
         Stream<Item = Result<DocumentItem, Self::Error>> + Send + Unpin;
 
     fn locate(&self, import: &ImportIri)
         -> impl Future<Output = Result<Option<DocumentSource>, Self::Error>> + Send;
     fn fingerprint(&self, source: &DocumentSource)
-        -> impl Future<Output = Result<SourceFingerprint, Self::Error>> + Send;
+        -> impl Future<Output = Result<Self::Fingerprint, Self::Error>> + Send;
     fn summarize(&self, source: &DocumentSource)
-        -> impl Future<Output = Result<DocumentSummary, Self::Error>> + Send;
+        -> impl Future<Output = Result<DocumentSummary<Self::Declarations>, Self::Error>> + Send;
     fn open<D: DeclarationContext + 'static>(&self, source: &DocumentSource, declarations: D)
         -> impl Future<Output = Result<OpenedDocument<Self::Items<D>>, Self::Error>> + Send;
 }
 ```
 
-Catalogs, file systems, HTTP, block stores and codecs plug in here.
+Catalogs, file systems, HTTP, graph stores and codecs plug in here.
 
 - `locate` maps an import IRI to a document; `Ok(None)` means none exists.
-- `fingerprint` describes the bytes without decoding them (see "Fingerprints
-  and content identity").
-- `summarize` reads the header and the declared entities without a
-  declaration context. Declarations never need one, so the summary can be
-  read before the imports are resolved, and it equals the `Declaration`
-  axioms the body yields under any context. It keeps no ontology
-  annotation.
+- `fingerprint` describes the content without decoding it, in the loader's
+  own `Fingerprint` type (see "Fingerprints and content identity").
+- `summarize` reads the header and gives access to the declared entities, as
+  the loader's own `Declarations` type, without a declaration context.
+  Declarations never need one, so the summary can be read before the imports
+  are resolved, and it answers with exactly the `Declaration` axioms the body
+  yields under any context. It keeps no ontology annotation.
 - `open` yields the header, then the body as a stream of `DocumentItem`s
-  decoded under the declaration context `D` and never materialized: every
-  ontology annotation first, then the axioms. The stream owns `D`, so it
-  borrows nothing from the caller.
+  decoded under the declaration context `D` and never materialized. The
+  stream owns `D`, so it borrows nothing from the caller.
+
+A source that is not text is a document too. A loader over a store returns
+`DocumentSyntax::StoredGraph` from `locate`: an RDF graph, already parsed,
+with no concrete syntax. Before this variant existed the second
+implementation had to claim `NTriples`, which is false and would have made a
+pool treat the graph as text. `DocumentSyntax::is_rdf()` is true for it (its
+axioms come from the RDF reverse mapping), `is_text()` is false, and
+`decodes_under_declarations()` tells a pool whether a decoded body depends on
+the declaration context, so that no implementation keeps its own list of
+syntaxes.
 
 A syntax whose imports can only be known after the body may need two passes
 over the bytes, never a materialized body.
@@ -234,7 +289,7 @@ them. Three shapes were weighed:
 | --- | --- |
 | A list inside `OntologyHeader` | Rejected. A header is kept on the stub after eviction, travels in every `Admission` and `DocumentSummary`, and is cloned freely. It must stay small. An ontology's annotations are not: FIBO headers carry dozens, with long literals, and change notes grow without bound. A list in the header would also be the one place where the contracts hand over unbounded data outside a stream. |
 | A separate stream per handle (`ontology_annotations(handle)`) | Rejected. Reading one document would take two streams and, for a document that is not resident (evicted, or larger than the budget), two passes over its bytes. Every pool would need a second storage, accounting, eviction and reload path beside the one for axioms, and every trait a second associated stream type. |
-| Part of the body stream, before the axioms | **Chosen.** |
+| Part of the body stream, with the axioms | **Chosen.** (The second revision also promised them *before* the axioms; see "Why the order is not promised".) |
 
 The body of an opened document is a stream of `DocumentItem`:
 
@@ -247,19 +302,18 @@ pub enum DocumentItem {
 
 Rules:
 
-- **Annotations before axioms.** A body yields every ontology annotation
-  before its first axiom. The Functional-Style and OWL/XML grammars put
-  them there. In the RDF syntaxes they are triples of the ontology node,
-  which a loader reads before the rest of the graph; it holds back the few
-  axioms that node itself yields until the node's last annotation.
+- **No promised order.** Ontology annotations and axioms may interleave. A
+  body yields them in the order its source gives them, and a consumer must
+  not assume the annotations come first (see "Why the order is not promised").
 - **One at a time, with back-pressure**, like axioms. An annotation list
   larger than memory is streamed, never collected.
-- **Annotations only, for free.** Because of the order, a consumer that wants
-  only the annotations (an editor's header panel) stops pulling at the first
-  axiom; nothing after it is decoded. This is what a separate stream would
-  have offered, without its cost.
-- **Axioms only.** A consumer that wants only axioms skips the leading
-  annotation items; `DocumentItem::into_axiom` does it per item.
+- **Annotations only.** A consumer that wants only the annotations filters
+  the stream (`DocumentItem::as_ontology_annotation`) and reads it to the
+  end. A loader should still yield them as early as its source allows, and
+  the Functional-Style and OWL/XML grammars put them first, but that is a
+  property of those sources, not of the contract.
+- **Axioms only.** A consumer that wants only axioms filters with
+  `DocumentItem::into_axiom`.
 - **Nested annotations survive.** The item holds the model's `Annotation`,
   whose `annotations()` are its annotations, recursively.
 - **One accounting.** A pool counts, evicts, reloads and verifies ontology
@@ -272,23 +326,96 @@ Rules:
 The annotation variant is boxed because annotations are rare in a body: an
 item stays the size of an axiom and no axiom pays an allocation.
 
+#### Why the order is not promised
+
+The second revision promised every ontology annotation before the first
+axiom, so that a consumer could stop at the first axiom. The promise was
+withdrawn on this evidence:
+
+- **RDF does not have that order.** In an RDF graph the ontology's
+  annotations are triples of the ontology node, and so are some axioms: an
+  ontology IRI that is also used as an individual has class and property
+  assertions on the same node. `owl-rdf-mapping` reads the node's triples in
+  scan order and yields "any other triple" of it as an axiom
+  (`decode/header.rs`), between the annotations, on both of its reading
+  routes.
+- **Keeping the promise meant holding axioms back.** Both implementations
+  buffered the axioms of the ontology node until its last annotation. Their
+  number has no bound: the node can carry any number of assertions. The
+  reference pool held them in an unbounded list; the second implementation
+  capped the list at 4,096 and refused a valid document beyond that. One
+  breaks the rule that nothing is sized by an ontology, the other rejects
+  correct input.
+- **Nothing needed it.** The one consumer of the contracts,
+  `owl-profile-validator`'s `MembershipScan`, already accepted "its ontology
+  annotations and axioms in any order" after the header: it numbers the
+  annotations of a document by arrival and checks each item on its own. A
+  test now feeds it an interleaved document and compares the verdicts.
+- **What it bought was small.** Stopping at the first axiom saved a
+  header-panel consumer the rest of one decode, for the syntaxes whose
+  grammar puts annotations first. Those sources still deliver them first.
+
+So the cost was unbounded memory or refused documents in every RDF
+implementation, and the benefit an optimisation no consumer used.
+
 ### Fingerprints and content identity
 
 `fingerprint` lets a pool recognise a document before paying for its
-decoding:
+decoding. What a loader can know before decoding depends on where its
+documents live, so the fingerprint is the loader's own type:
 
-- `SourceFingerprint::Digest(ByteDigest)` is a cryptographic digest of the
-  exact bytes. Equal digests (same algorithm) mean identical bytes at any
-  location, so a pool can deduplicate admissions from different locations
-  and verify a reload by fingerprinting it again, both without decoding.
-- `SourceFingerprint::Validator(SourceValidator)` is an ETag or a
-  modification time and size. It changes when the bytes at its location
-  change, and says nothing about another location.
+```rust
+pub trait FromFingerprint<F>: Sized {
+    fn from_fingerprint(fingerprint: &F, source: &DocumentSource) -> Self;
+}
+impl<T: Clone> FromFingerprint<T> for T { /* a type is its own fingerprint */ }
 
-`ContentId` stays the pool's associated type; the fingerprint is an input to
-it, not a replacement for it. A pool **may derive** `ContentId` from a
-fingerprint when the decoded body is a function of what the fingerprint
-covers:
+pub trait PoolLoader<P: OntologyPool + ?Sized>: OntologyLoader {
+    fn content_id(fingerprint: &Self::Fingerprint, source: &DocumentSource) -> P::ContentId;
+    fn stub_declarations(declarations: Self::Declarations) -> P::StubDeclarations;
+}
+// implemented for every loader L with
+//   P::ContentId: FromFingerprint<L::Fingerprint>, P::StubDeclarations: From<L::Declarations>
+```
+
+- A loader of **byte documents** (files, HTTP) uses the stock
+  `SourceFingerprint`. `Digest(ByteDigest)` is a cryptographic digest of the
+  exact bytes: equal digests (same algorithm) mean identical bytes at any
+  location. `Validator(SourceValidator)` is an ETag or a modification time
+  and size: it changes when the bytes at its location change, and says
+  nothing about another location.
+- A loader over a **store that already identifies content** names the
+  store's reference as its fingerprint. In the second implementation that is
+  a commit reference plus a graph reference; the pool's `ContentId` is the
+  same type, and the blanket implementation makes the derivation the
+  identity function. Nothing is encoded and nothing is written.
+
+`ContentId` stays the pool's associated type, and the pool says which
+fingerprints it can be derived from by implementing `FromFingerprint<F>` for
+it. A pool that serves files and stored graphs at once uses an enum and
+implements the trait twice. A loader whose fingerprint the pool cannot use
+does not compile with that pool.
+
+**Why a trait, and not one fingerprint type.** Before this revision
+`fingerprint` returned `SourceFingerprint`, and a pool derived its identity
+from it at run time. The second implementation's identity did not fit:
+`ByteDigest` is 32 bytes, a commit plus a graph reference is 68. It was
+smuggled through `Validator` as a tagged byte string, decoded again by the
+pool, with a run-time "foreign fingerprint" error for the case the compiler
+now rules out. Two alternatives were weighed and rejected:
+
+- *The loader returns the pool's `ContentId`* (an equality bound). Simple,
+  but a loader would have to know every pool it is ever used with, and one
+  pool could not serve two kinds of loader.
+- *A wider `ByteDigest` or a third `SourceFingerprint` variant of opaque
+  bytes.* Still an encoding to agree on, still a run-time failure.
+
+`PoolLoader<P>` exists only to keep signatures short. A pool method, a
+registry and a generic consumer write `L: PoolLoader<P>` once; the trait is
+never implemented by hand.
+
+A pool **may derive** `ContentId` from a fingerprint when the decoded body
+is a function of what the fingerprint covers:
 
 - from a `Digest`, combined with the `DocumentSyntax`, when decoding is
   deterministic: equal bytes in the same syntax decode to an equal body.
@@ -297,7 +424,10 @@ covers:
   labels per load, or a reload of unchanged bytes would decode differently;
 - from a `Validator`, combined with the `DocumentLocation` and the syntax,
   under the same condition. This is sound but deduplicates nothing across
-  locations.
+  locations;
+- from a store's reference to immutable content, under the same condition.
+
+That is why `from_fingerprint` is given the `DocumentSource` too.
 
 A pool **must fall back** to identifying decoded content (hashing the
 header and the body stream in a canonical encoding, as the first reference
@@ -305,18 +435,19 @@ pool did) when:
 
 - the loader gives only a validator and the pool needs to deduplicate
   across locations;
-- decoding is not a function of the bytes: a loader that labels anonymous
+- decoding is not a function of the content: a loader that labels anonymous
   individuals per load, or a loader that normalises content in a way that
   depends on its configuration;
 - the pool promises an identical body for content that arrives in different
   syntaxes or encodings.
 
 Decoding also depends on the declaration context (see below). A pool that
-derives `ContentId` from bytes therefore keys the decoded bodies it shares by
-the content *and* the context's scope, or verifies that one content is only
-ever decoded under one scope. Both reference behaviours are allowed; the
-contract is only that equal `ContentId` values never yield different items
-from one `items` call to the next for the same scope.
+derives `ContentId` from a fingerprint therefore keys the decoded bodies it
+shares by the content *and* the context's scope, or verifies that one content
+is only ever decoded under one scope. `DocumentSyntax::decodes_under_declarations()`
+says for which documents that matters. Both reference behaviours are allowed;
+the contract is only that equal `ContentId` values never yield different
+items from one `items` call to the next for the same scope.
 
 ### DeclarationContext: declarations from the imports closure
 
@@ -330,30 +461,69 @@ pub trait DeclarationContext: Send + Sync {
 The RDF reverse mapping types properties, classes and datatypes from their
 declarations (Mapping §3.1.3 and §3.2), and those may be made in an imported
 ontology. One document is therefore not always enough to decode it. The
-registry supplies the missing declarations when an ontology is opened:
+registry supplies the missing declarations when an ontology is opened.
 
-1. During `admit`, the pool records the document's `DeclarationFacts` on its
-   stub, from `OntologyLoader::summarize`. A pool may also record them while
-   it streams a load, with `DeclarationFacts::observe_item(&item)` on each item;
-   both produce the same facts.
-2. The facts are summary facts: they survive eviction with the stub. Their
-   size is bounded by one document's declarations, never by its other
-   axioms.
-3. `OntologyPool::declarations(scope)` builds a context over a set of stubs:
-   the union of their facts. It never loads or reloads a body.
-4. `OntologyRegistry::declarations(handle)` picks the scope: the stubs of the
+The lookup is one question about one IRI, answered asynchronously. That is
+all a decoder needs, and it leaves open *where the answer lives*. The same
+trait is used at two levels:
+
+| Level | Type | Who defines it | What it is |
+| --- | --- | --- | --- |
+| One document | `OntologyLoader::Declarations` | The loader | What `summarize` returns beside the header |
+| What a stub keeps | `OntologyPool::StubDeclarations` | The pool | Built `From` the loader's value; outlives eviction |
+| A scope of documents | `OntologyPool::Declarations` | The pool | One lookup over the stubs of an imports closure; passed to `open` |
+
+How the pieces move:
+
+1. During `admit`, the loader's `summarize` returns the document's
+   declarations as its own type. The pool converts them
+   (`L::stub_declarations`) and keeps the result on the stub.
+2. `OntologyPool::declarations(loader, scope)` builds the context over a set
+   of stubs. It is asynchronous and has the loader, so a pool may do storage
+   work to build it. A handle the pool does not know is `NotAdmitted`.
+3. `OntologyRegistry::declarations(handle)` picks the scope: the stubs of the
    handle's imports closure, without the handle itself. The default
    `OntologyRegistry::items` passes that context to `OntologyPool::items`,
    which passes it to `OntologyLoader::open`.
 
-Because the facts come from `summarize`, which needs no context, every
-member of an import cycle has its facts before any member is decoded, and
-the context of an ontology is the same on its first load and on every
-reload.
+**Two implementations, one contract.**
 
-The context is a value owned by the body stream (`Clone + 'static`, usually
-an `Arc` over the scope's facts), so a stream that is pulled long after
-`open` returned borrows nothing.
+- *In memory.* `DeclarationFacts` is a map from each declared IRI to its
+  `EntityKinds`, and it implements `DeclarationContext`. A loader of files
+  returns it from `summarize`; the reference pool keeps it on the stub and
+  answers every lookup at once. Its memory grows with the document's
+  declarations and is held for as long as the stub lives.
+- *In storage.* A loader over a store returns a reference: the store and the
+  identity of the graph. Its size does not depend on the graph. A lookup
+  awaits one query of the store. The pool keeps the reference on the stub
+  and the scope's context asks each graph of the scope.
+
+**Why this changed.** Before this revision `DocumentSummary` held
+`DeclarationFacts`, and `OntologyPool::declarations` was synchronous and saw
+handles only. An implementation therefore had to hold every declaration of
+every admitted ontology in memory for the pool's lifetime, whatever its
+storage could answer. The second implementation capped the map at 1,048,576
+entities per graph and refused larger ontologies. A terminology the size of
+SNOMED CT, or a pool with hundreds of ontologies, makes that map the largest
+thing in the process, and it is never evicted. Memory sized by an ontology
+is a defect by the rule this design follows, so the contract may not require
+it.
+
+Rules for either kind:
+
+- The declarations must equal the entities of the `Declaration` axioms the
+  body yields under any context. Because `summarize` needs no context, every
+  member of an import cycle has its declarations before any member is
+  decoded, and the context of an ontology is the same on its first load and
+  on every reload.
+- What a stub keeps must be small, or be memory the pool owns up to in its
+  documentation (the reference pool's `docs/limits.md` does).
+- A lookup should not decode a body again where the implementation can avoid
+  it. Both kinds above avoid it completely.
+
+A scope context is a value owned by the body stream (`Clone + 'static`,
+usually an `Arc`), so a stream that is pulled long after `open` returned
+borrows nothing.
 
 `owl-rdf-mapping`'s `DeclarationLookup<E>` has the same shape, one IRI at a
 time and a `Send` future, so a loader adapts a context in a few lines: its
@@ -366,17 +536,19 @@ reader's error `E`. `NoDeclarations` is the empty context.
 ```rust
 pub trait OntologyPool: Send + Sync {
     type ContentId: Clone + Eq + Ord + Hash + Debug + Send + Sync + 'static;
+    type StubDeclarations: Send + Sync + 'static;
+    type Declarations: DeclarationContext + Clone + 'static;
     type Items<'p, E>: Stream<Item = Result<DocumentItem, RegistryError<E, Self::ContentId>>>
         + Send + Unpin + 'p where Self: 'p, E: 'p;
     type Pin: OntologyPin<Self::ContentId>;
-    type Declarations: DeclarationContext + Clone + 'static;
 
-    fn admit<L: OntologyLoader>(&self, loader: &L, source: DocumentSource)
+    fn admit<L: PoolLoader<Self>>(&self, loader: &L, source: DocumentSource)
         -> impl Future<Output = RegistryResult<Admission<Self::Pin>, L::Error, Self::ContentId>> + Send;
-    fn declarations<'h>(&self, scope: impl IntoIterator<Item = &'h OntologyHandle<Self::ContentId>>)
-        -> Self::Declarations;
-    fn items<'p, L: OntologyLoader>(&'p self, loader: &'p L, handle: &'p OntologyHandle<Self::ContentId>,
-                                    declarations: Self::Declarations)
+    fn declarations<'p, L: PoolLoader<Self>>(&'p self, loader: &'p L,
+                                             scope: &'p [OntologyHandle<Self::ContentId>])
+        -> impl Future<Output = RegistryResult<Self::Declarations, L::Error, Self::ContentId>> + Send;
+    fn items<'p, L: PoolLoader<Self>>(&'p self, loader: &'p L, handle: &'p OntologyHandle<Self::ContentId>,
+                                      declarations: Self::Declarations)
         -> impl Future<Output = RegistryResult<Self::Items<'p, L::Error>, L::Error, Self::ContentId>> + Send;
     fn residency(&self, handle: &OntologyHandle<Self::ContentId>) -> Residency;
     fn pin(&self, handle: &OntologyHandle<Self::ContentId>) -> Self::Pin;
@@ -389,14 +561,14 @@ key. Pools store content differently, so the natural identity differs:
 
 - The reference pool derives a BLAKE3-256 newtype, `DocumentDigest`, from
   the loader's byte digest and the document syntax.
-- Legra stores an ontology as a graph spread over many content-addressed
-  blocks. Its natural identity is a commit or graph-root reference. Block CIDs
-  deduplicate only within one workspace, so a fixed hash of document bytes
-  cannot be Legra's key.
+- The second implementation stores an ontology as a named graph at an
+  immutable commit. Its identity is the pair (commit reference, graph
+  reference), 68 bytes, used as it is.
 
 A fixed digest type in this crate would force one of them to fake its identity.
 Because the pool defines the identity, the pool also verifies every reload and
-raises `ContentChanged`.
+raises `ContentChanged`: it fingerprints the source again and derives the
+identity the same way as at admission.
 
 `ContentId` is `Ord` so that it can be the final tie-breaker when ontologies are
 ordered (see "Order inside a cycle"). Its order has no meaning beyond being
@@ -443,22 +615,27 @@ pub type PoolItemsOf<'r, R> = <<R as OntologyRegistry>::Pool as OntologyPool>::I
 
 pub trait OntologyRegistry: Send + Sync {
     type Pool: OntologyPool;
-    type Loader: OntologyLoader;
+    type Loader: PoolLoader<Self::Pool>;
 
     fn pool(&self) -> &Self::Pool;
     fn loader(&self) -> &Self::Loader;
     fn resolve(&self, root: &ImportIri)
         -> impl Future<Output = Result<Resolution<ContentOf<Self>>, RegistryErrorOf<Self>>> + Send;
     fn declarations(&self, handle: &OntologyHandle<ContentOf<Self>>)
-        -> Result<DeclarationsOf<Self>, RegistryErrorOf<Self>>;
+        -> impl Future<Output = Result<DeclarationsOf<Self>, RegistryErrorOf<Self>>> + Send;
     fn items<'r>(&'r self, handle: &'r OntologyHandle<ContentOf<Self>>)
         -> impl Future<Output = Result<PoolItemsOf<'r, Self>, RegistryErrorOf<Self>>> + Send
-    { /* self.pool().items(self.loader(), handle, self.declarations(handle)?) */ }
+    { /* self.pool().items(self.loader(), handle, self.declarations(handle).await?) */ }
 }
 ```
 
-`declarations` is synchronous: the registry knows each resolved handle's
-imports closure, and the pool answers from stub facts already in memory.
+`Loader: PoolLoader<Self::Pool>` states that the registry's loader fits its
+pool. Generic code over `R: OntologyRegistry` gets that for free and never
+repeats it.
+
+`declarations` is asynchronous, like the pool method it calls: the registry
+knows each resolved handle's imports closure, and the pool builds the context
+from its stubs, in memory or in storage.
 
 A registry always pins a version for each import; the loader never chooses
 silently among several.
@@ -508,31 +685,33 @@ across machines and CI.
    `ImportGraphBuilder` and returns the `Resolution`.
 2. **Admit.** `admit` fingerprints the document. A fingerprint the pool
    already knows is deduplicated without decoding anything. Otherwise the
-   pool records a stub from `summarize`: identity, header and declaration
-   facts. A pool that derives `ContentId` from decoded content decodes here;
-   one that derives it from the fingerprint may defer decoding to the first
-   read.
+   pool records a stub from `summarize`: identity, header and the loader's
+   declarations. A pool that derives `ContentId` from decoded content decodes
+   here; one that derives it from the fingerprint may defer decoding to the
+   first read.
 3. **Stream.** Consumers call `items(handle)` and pull. The registry passes
    the handle's declaration context; the pool decodes under it if the body
-   is not resident. The ontology annotations come first, then the axioms.
-   Back-pressure is the stream's: the next item is produced only when the
-   consumer asks.
+   is not resident. Ontology annotations and axioms arrive in the source's
+   order. Back-pressure is the stream's: the next item is produced only when
+   the consumer asks.
 4. **Evict.** In its own background work, the pool may evict any ontology that
    has no active stream. The handle stays valid; `residency` reports `Evicted`.
 5. **Reload.** The next `items(handle)` reopens `handle.source()` through the
    caller's loader; the pool re-derives its `ContentId` and checks it. A pool
    whose `ContentId` comes from the fingerprint checks before decoding. The
-   declaration context comes from stub facts, so nothing else is reloaded.
+   declaration context comes from what the stubs keep, so nothing else is
+   reloaded.
 6. **Release.** The consumer releases its pins with `release(self)`; `Drop`
    covers a forgotten pin.
 
 ### Stub summaries
 
-A stub carries `DeclarationFacts`: each declared IRI with its
-`EntityKinds`. They serve the declaration context and survive eviction.
-Ontology annotations are never stub facts; they are evicted with the axioms.
-Further facts (per-`AxiomKind` counts, for example) can be added to
-`DocumentSummary` later without changing the traits.
+A stub carries the document's declarations, as the pool's
+`StubDeclarations`: in-memory `DeclarationFacts` or a reference into storage.
+They serve the declaration context and survive eviction. Ontology annotations
+are never kept on a stub; they are evicted with the axioms. Further facts
+(per-`AxiomKind` counts, for example) can be added to `DocumentSummary` later
+without changing the traits.
 
 ## Driving a closure scan in dependency order
 
@@ -552,8 +731,8 @@ where R: OntologyRegistry, C: ClosureCheck<ScopedAxiom>
     for component in resolution.graph().components_in_dependency_order() {
         for handle in component.members() {
             let items = registry.items(handle).await?;
-            // observe each ontology annotation and axiom; stop as soon as
-            // `check.is_decided()`
+            // observe each ontology annotation and axiom, in whatever
+            // order they arrive; stop as soon as `check.is_decided()`
             check = check.observe_stream(handle, items).await?;
         }
     }
@@ -583,13 +762,91 @@ pool implementation must meet this contract:
   documented and covered by tests.
 - The pool then fails the call with `RegistryError::Thrashing { .. }`, which is
   fatal to the run that observed it. Callers never retry it.
+- The error names the ontology and its content identity, and carries a
+  `ThrashReport`: the reload count, the time window, the measured load time,
+  the pool's `MemoryBudget`, the ontology's measured size and the memory
+  resident at detection.
 - Test builds of the reference implementation panic at the detection point,
   with the same fields in the message, so tests cannot mask a thrash.
   Production builds never panic; they return the error.
 
+A thrash has one of two causes, and the report lets a reader tell them apart
+without a debugger (`ThrashReport::cause()`, and the same words in the
+message):
+
+| `ThrashCause` | What the report shows | What to change |
+| --- | --- | --- |
+| `OntologyExceedsBudget` | The ontology's size is larger than the budget | The budget, or read the ontology once. No visiting order helps: the pool can never keep it |
+| `EvictedBetweenReads` | The ontology fits, but was evicted between reads | The visiting order (dependency order, finish one ontology before the next), a pin on what is revisited, or a budget that holds the working set |
+| `Unmeasured` | No read of the ontology has reached its end yet | Nothing can be concluded |
+
+The first revision's error carried the count, the window and the load time
+only. A reader could see *that* the pool thrashed but not whether 4 MiB was
+simply too little for a 12 MiB ontology.
+
 Loading in dependency order is the primary defence. Thrash detection is the
 backstop that turns a pathological access pattern into a clear failure instead
 of a run that never ends.
+
+## Guidance for implementers
+
+Learned from building the second implementation. None of it is part of the
+contract; all of it saves time.
+
+**Reading a stored RDF graph with `owl-rdf-mapping`.** The mapper offers two
+routes, and only one suits a store that answers subject, predicate and
+object lookups. (Checked against `owl-rdf-mapping` 0.0.24.)
+
+- `index::QuadIndex` is **not** a thin adapter over such a store. It is a
+  sealed index "sorted by (graph, `PhaseRank`, subject)". An implementation
+  must number every entry densely and serve it by number (`entry_count`,
+  `ordinals`, `entry_at`; each `ServedEntry` carries its `ordinal` and
+  `rank`), order entries by phase (`Header`, `Typing`, `Body`) before
+  subject, and materialise reification backlinks as entries of their own
+  (`backlinks`, `group`). A subject-clustered store has none of the three.
+  The crate's only implementations are its own `MemoryQuadIndex` and
+  `SealedQuadIndex`.
+- `RdfRead` with `TripleCursor`, read by `DocumentReader`, is the route that
+  works. `RdfRead` has one required method, `query(pattern, max_term_bytes)`,
+  returning a lazy cursor of distinct matching triples. The mapper asks only
+  for the whole graph, for a subject with an optional predicate and object,
+  and for `(?, owl:annotatedSource, x)`. `DocumentReader::new(&graph,
+  &declarations, &limits, &cancellation)` then yields one item per main
+  triple, in scan order, holding the scan cursor and one item's worth of
+  bounded work (`Limits`).
+
+Costs of the `RdfRead` route to plan for: the reader does not reorder, so
+the ontology header arrives when the scan reaches it, not first; and unless
+`scans_ontologies_first()` is true, classifying an ontology subject streams
+a second scan of the graph. A store that can serve the ontology node first
+should say so.
+
+**Left-over triples.** The mapper can report triples that no axiom used
+(`MappingError::Unconsumed`) only when the reader's backend keeps a mark per
+triple (the `RdfRead` hooks `begin_consumption`, `end_consumption`,
+`hold_scanned`, `consume_scanned`, `unconsumed`). Only the index route keeps
+them, as one bit per entry over its dense numbering; that grows with the
+graph, though it can spill to disk. A backend without marks reports no
+left-overs at all: a triple no root reaches is skipped without an error.
+
+The consequence for imports: a construct whose triples are split across two
+documents is refused only when the local half has a root and that root's
+decoding fails (an `owl:AllDisjointClasses` node with an incomplete list, for
+example). A half without a root is dropped silently. The usual case is an
+axiom annotation whose reification is in the importing document while the
+annotated triple is in the imported one: the axiom is read without its
+annotation and the reification is skipped. An implementation that must not
+lose such triples needs its own marks, sized by the graph and therefore kept
+in storage, not in memory.
+
+**Keep results small.** Box what is large in your own error type, as
+`RegistryError` does, and check `size_of` of your results once with your
+real content identity.
+
+**Declarations.** If your storage can answer "what is this IRI declared as,
+in this document", return a reference from `summarize` and answer there. If
+it cannot, `DeclarationFacts` is the in-memory implementation; say in your
+documentation that it grows with the declarations and is never evicted.
 
 ## Out of scope
 

@@ -19,9 +19,10 @@ use iri_rfc3987::Iri;
 use owl_structural_model::{
     Admission, ByteDigest, DeclarationContext, DeclarationFacts, DeclarationsOf, DigestAlgorithm,
     DocumentItem, DocumentLocation, DocumentSource, DocumentSummary, DocumentSyntax,
-    ImportGraphBuilder, ImportIri, NoDeclarations, OntologyHandle, OntologyHeader, OntologyId,
-    OntologyLoader, OntologyPin, OntologyPool, OntologyRegistry, OpenedDocument, RegistryError,
-    RegistryErrorOf, RegistryResult, Residency, Resolution, SourceFingerprint,
+    FromFingerprint, ImportGraphBuilder, ImportIri, NoDeclarations, OntologyHandle, OntologyHeader,
+    OntologyId, OntologyLoader, OntologyPin, OntologyPool, OntologyRegistry, OpenedDocument,
+    PoolLoader, RegistryError, RegistryErrorOf, RegistryResult, Residency, Resolution,
+    SourceFingerprint,
 };
 
 struct NoItems<E>(PhantomData<fn() -> E>);
@@ -39,13 +40,13 @@ fn source() -> DocumentSource {
     DocumentSource::new(DocumentLocation::new(location), DocumentSyntax::Functional)
 }
 
-fn handle() -> OntologyHandle<u64> {
+fn handle() -> OntologyHandle<Content> {
     let id = OntologyId::named(
         Iri::parse("https://example.org/root")
             .expect("valid")
             .into(),
     );
-    OntologyHandle::new(id, 1, source())
+    OntologyHandle::new(id, Content(7), source())
 }
 
 fn header() -> OntologyHeader {
@@ -56,6 +57,8 @@ struct EmptyLoader;
 
 impl OntologyLoader for EmptyLoader {
     type Error = Infallible;
+    type Fingerprint = SourceFingerprint;
+    type Declarations = DeclarationFacts;
     type Items<D: DeclarationContext + 'static> = NoItems<Infallible>;
 
     async fn locate(&self, _: &ImportIri) -> Result<Option<DocumentSource>, Infallible> {
@@ -66,7 +69,10 @@ impl OntologyLoader for EmptyLoader {
         Ok(ByteDigest::new(DigestAlgorithm::Blake3, [7; 32]).into())
     }
 
-    async fn summarize(&self, _: &DocumentSource) -> Result<DocumentSummary, Infallible> {
+    async fn summarize(
+        &self,
+        _: &DocumentSource,
+    ) -> Result<DocumentSummary<DeclarationFacts>, Infallible> {
         Ok(DocumentSummary::new(header(), DeclarationFacts::new()))
     }
 
@@ -84,12 +90,12 @@ impl OntologyLoader for EmptyLoader {
 #[error("budget ledger unavailable")]
 struct LedgerUnavailable;
 
-struct FailingPin(OntologyHandle<u64>);
+struct FailingPin(OntologyHandle<Content>);
 
-impl OntologyPin<u64> for FailingPin {
+impl OntologyPin<Content> for FailingPin {
     type Error = LedgerUnavailable;
 
-    fn handle(&self) -> &OntologyHandle<u64> {
+    fn handle(&self) -> &OntologyHandle<Content> {
         &self.0
     }
 
@@ -100,53 +106,70 @@ impl OntologyPin<u64> for FailingPin {
 
 struct MemoryPool;
 
+/// The pool's content identity, derived from the stock byte fingerprint.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+struct Content(u64);
+
+impl FromFingerprint<SourceFingerprint> for Content {
+    fn from_fingerprint(fingerprint: &SourceFingerprint, _: &DocumentSource) -> Self {
+        Self(u64::from(
+            fingerprint.digest().map_or(0, |digest| digest.bytes()[0]),
+        ))
+    }
+}
+
 impl OntologyPool for MemoryPool {
-    type ContentId = u64;
+    type ContentId = Content;
     type Items<'p, E>
-        = NoItems<RegistryError<E, u64>>
+        = NoItems<RegistryError<E, Content>>
     where
         E: 'p;
     type Pin = FailingPin;
+    type StubDeclarations = DeclarationFacts;
     type Declarations = NoDeclarations;
 
-    async fn admit<L: OntologyLoader>(
+    async fn admit<L: PoolLoader<Self>>(
         &self,
         loader: &L,
         source: DocumentSource,
-    ) -> RegistryResult<Admission<FailingPin>, L::Error, u64> {
-        loader
+    ) -> RegistryResult<Admission<FailingPin>, L::Error, Content> {
+        let fingerprint = loader
             .fingerprint(&source)
             .await
             .map_err(RegistryError::Source)?;
-        let (header, _) = loader
+        let content = L::content_id(&fingerprint, &source);
+        let (header, declarations) = loader
             .summarize(&source)
             .await
             .map_err(RegistryError::Source)?
             .into_parts();
-        Ok(Admission::new(FailingPin(handle()), header))
+        let _stub: DeclarationFacts = L::stub_declarations(declarations);
+        let handle = OntologyHandle::new(header.id().clone(), content, source);
+        Ok(Admission::new(FailingPin(handle), header))
     }
 
-    fn declarations<'h>(
-        &self,
-        _: impl IntoIterator<Item = &'h OntologyHandle<u64>>,
-    ) -> NoDeclarations {
-        NoDeclarations
-    }
-
-    async fn items<'p, L: OntologyLoader>(
+    async fn declarations<'p, L: PoolLoader<Self>>(
         &'p self,
         _: &'p L,
-        _: &'p OntologyHandle<u64>,
+        _: &'p [OntologyHandle<Content>],
+    ) -> RegistryResult<NoDeclarations, L::Error, Content> {
+        Ok(NoDeclarations)
+    }
+
+    async fn items<'p, L: PoolLoader<Self>>(
+        &'p self,
+        _: &'p L,
+        _: &'p OntologyHandle<Content>,
         _: NoDeclarations,
-    ) -> RegistryResult<Self::Items<'p, L::Error>, L::Error, u64> {
+    ) -> RegistryResult<Self::Items<'p, L::Error>, L::Error, Content> {
         Ok(NoItems(PhantomData))
     }
 
-    fn residency(&self, _: &OntologyHandle<u64>) -> Residency {
+    fn residency(&self, _: &OntologyHandle<Content>) -> Residency {
         Residency::Resident
     }
 
-    fn pin(&self, handle: &OntologyHandle<u64>) -> FailingPin {
+    fn pin(&self, handle: &OntologyHandle<Content>) -> FailingPin {
         FailingPin(handle.clone())
     }
 }
@@ -168,7 +191,10 @@ impl OntologyRegistry for Session {
         &self.loader
     }
 
-    async fn resolve(&self, root: &ImportIri) -> Result<Resolution<u64>, RegistryErrorOf<Self>> {
+    async fn resolve(
+        &self,
+        root: &ImportIri,
+    ) -> Result<Resolution<Content>, RegistryErrorOf<Self>> {
         if root.iri().as_str().ends_with("missing") {
             return Err(RegistryError::RootNotFound {
                 root: Box::new(root.clone()),
@@ -181,12 +207,12 @@ impl OntologyRegistry for Session {
         Ok(resolution)
     }
 
-    fn declarations(
+    async fn declarations(
         &self,
-        handle: &OntologyHandle<u64>,
+        handle: &OntologyHandle<Content>,
     ) -> Result<DeclarationsOf<Self>, RegistryErrorOf<Self>> {
         if handle == &self::handle() {
-            Ok(self.pool.declarations([]))
+            self.pool.declarations(&self.loader, &[]).await
         } else {
             Err(RegistryError::NotResolved {
                 ontology: Box::new(handle.id().clone()),
@@ -254,7 +280,7 @@ async fn a_missing_root_is_not_a_missing_import() {
 
 #[tokio::test]
 async fn an_unresolved_handle_has_no_declaration_context() {
-    let other = OntologyHandle::new(handle().id().clone(), 2, source());
+    let other = OntologyHandle::new(handle().id().clone(), Content(2), source());
     let failure = session()
         .items(&other)
         .await

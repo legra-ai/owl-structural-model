@@ -1,6 +1,8 @@
 //! One session's view of the ontologies in play.
 
-use super::{ImportIri, OntologyHandle, OntologyLoader, OntologyPool, RegistryError, Resolution};
+use super::{
+    ImportIri, OntologyHandle, OntologyLoader, OntologyPool, PoolLoader, RegistryError, Resolution,
+};
 
 /// The content identity of a registry's pool.
 pub type ContentOf<R> = <<R as OntologyRegistry>::Pool as OntologyPool>::ContentId;
@@ -23,8 +25,8 @@ pub type PoolItemsOf<'r, R> =
 pub trait OntologyRegistry: Send + Sync {
     /// The shared pool.
     type Pool: OntologyPool;
-    /// This registry's loader.
-    type Loader: OntologyLoader;
+    /// This registry's loader: one its pool can admit from.
+    type Loader: PoolLoader<Self::Pool>;
 
     /// The shared pool.
     fn pool(&self) -> &Self::Pool;
@@ -53,19 +55,18 @@ pub trait OntologyRegistry: Send + Sync {
     fn declarations(
         &self,
         handle: &OntologyHandle<ContentOf<Self>>,
-    ) -> Result<DeclarationsOf<Self>, RegistryErrorOf<Self>>;
+    ) -> impl Future<Output = Result<DeclarationsOf<Self>, RegistryErrorOf<Self>>> + Send;
 
     /// Stream one ontology's body through the pool, decoded under its
-    /// declaration context: its ontology annotations, then its axioms.
+    /// declaration context: its ontology annotations and axioms, in no
+    /// promised order.
     fn items<'r>(
         &'r self,
         handle: &'r OntologyHandle<ContentOf<Self>>,
     ) -> impl Future<Output = Result<PoolItemsOf<'r, Self>, RegistryErrorOf<Self>>> + Send {
-        let declarations = self.declarations(handle);
         async move {
-            self.pool()
-                .items(self.loader(), handle, declarations?)
-                .await
+            let declarations = self.declarations(handle).await?;
+            self.pool().items(self.loader(), handle, declarations).await
         }
     }
 }

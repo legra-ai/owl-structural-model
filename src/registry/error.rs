@@ -1,8 +1,6 @@
 //! Typed failures of registries, pools and import-graph construction.
 
-use std::time::Duration;
-
-use super::{DocumentSource, ImportIri, PoolFailure};
+use super::{DocumentSource, ImportIri, PoolFailure, ThrashReport};
 use crate::OntologyId;
 
 /// Why an import graph could not be built.
@@ -57,30 +55,37 @@ pub enum RegistryError<E, C> {
         /// The unknown ontology.
         ontology: Box<OntologyId>,
     },
+    /// The handle's content is unknown to the pool it was given to: it was
+    /// admitted to another pool, or never admitted.
+    #[error("{ontology} ({content:?}) was not admitted to this pool")]
+    NotAdmitted {
+        /// The unknown ontology.
+        ontology: Box<OntologyId>,
+        /// Its content identity.
+        content: C,
+    },
     /// A reload produced different content than the stub recorded.
     #[error("content of {} changed on reload: expected {expected:?}, found {found:?}", source_doc.location())]
     ContentChanged {
         /// The document that was reloaded.
         source_doc: Box<DocumentSource>,
-        /// The identity recorded in the stub.
-        expected: C,
+        /// The identity recorded in the stub. Boxed, like `found`, so a
+        /// large composite identity does not make every result large.
+        expected: Box<C>,
         /// The identity of the reloaded content.
-        found: C,
+        found: Box<C>,
     },
     /// The pool spends its time reloading one ontology instead of serving it.
     /// Fatal to the run that observed it; never retried.
-    #[error("thrashing on {ontology:?}: {reloads} reloads in {window:?} (load time {load_time:?})")]
+    #[error("thrashing on {ontology}: {report}")]
     Thrashing {
         /// The thrashing ontology.
         ontology: Box<OntologyId>,
         /// Its content identity.
         content: C,
-        /// Reloads observed within the window.
-        reloads: u32,
-        /// The observation window.
-        window: Duration,
-        /// The ontology's most recent measured load time.
-        load_time: Duration,
+        /// The reload count, the time window, the memory budget and what
+        /// tells a too-small budget from a wrong visiting order.
+        report: Box<ThrashReport>,
     },
 }
 

@@ -5,7 +5,7 @@ use std::{fmt::Debug, hash::Hash};
 use futures_core::Stream;
 
 use super::{
-    Admission, DeclarationContext, DocumentItem, DocumentSource, OntologyHandle, OntologyLoader,
+    Admission, DeclarationContext, DocumentItem, DocumentSource, OntologyHandle, PoolLoader,
     RegistryError, RegistryResult, Residency,
 };
 
@@ -14,17 +14,33 @@ use super::{
 ///
 /// Passed explicitly to each registry; never global. Eviction leaves the
 /// [`OntologyHandle`] stub valid, with its
-/// [`DeclarationFacts`](super::DeclarationFacts), and the next read reloads
+/// [`StubDeclarations`](Self::StubDeclarations), and the next read reloads
 /// through the caller's loader. Eviction and other cleanup run in the pool's
 /// own background work.
+///
+/// Every method that takes a loader takes a [`PoolLoader<Self>`]: a loader
+/// whose fingerprint and declarations this pool can use.
 pub trait OntologyPool: Send + Sync {
     /// The pool's deduplication key: equal values guarantee identical ontology
     /// annotations and axioms. `Ord` makes it the final, machine-independent tie-breaker
-    /// when ordering ontologies.
+    /// when ordering ontologies. It is derived from a loader's fingerprint
+    /// by [`FromFingerprint`](super::FromFingerprint).
     type ContentId: Clone + Eq + Ord + Hash + Debug + Send + Sync + 'static;
 
-    /// The body of one ontology, pulled with back-pressure: every ontology
-    /// annotation, then the axioms.
+    /// What the pool keeps on a stub of one document's declarations, built
+    /// `From` the loader's
+    /// [`Declarations`](super::OntologyLoader::Declarations). It outlives
+    /// eviction, so it is either small (a reference into storage) or
+    /// memory the pool owns up to (in-memory
+    /// [`DeclarationFacts`](super::DeclarationFacts)).
+    type StubDeclarations: Send + Sync + 'static;
+
+    /// The declarations of a set of stubs, as one lookup. Cheap to clone;
+    /// owned by the body streams it serves.
+    type Declarations: DeclarationContext + Clone + 'static;
+
+    /// The body of one ontology, pulled with back-pressure: its ontology
+    /// annotations and axioms, in no promised order.
     type Items<'p, E>: Stream<Item = Result<DocumentItem, RegistryError<E, Self::ContentId>>>
         + Send
         + Unpin
@@ -36,36 +52,45 @@ pub trait OntologyPool: Send + Sync {
     /// Keeps a handle known to the pool until released.
     type Pin: OntologyPin<Self::ContentId>;
 
-    /// The declarations of a set of stubs, answered from their summary
-    /// facts. Cheap to clone; owned by the body streams it serves.
-    type Declarations: DeclarationContext + Clone + 'static;
-
     /// Admit a document and pin it: fingerprint it, find it already present
-    /// by fingerprint without decoding, or record its stub from the
-    /// loader's [`summarize`](OntologyLoader::summarize). Admitting
-    /// identical content twice stores it once. Whether the body is
-    /// decoded now or on first read is the pool's choice.
-    fn admit<L: OntologyLoader>(
+    /// by its content identity without decoding, or record its stub from
+    /// the loader's [`summarize`](super::OntologyLoader::summarize).
+    /// Admitting identical content twice stores it once. Whether the body
+    /// is decoded now or on first read is the pool's choice.
+    fn admit<L: PoolLoader<Self>>(
         &self,
         loader: &L,
         source: DocumentSource,
     ) -> impl Future<Output = RegistryResult<Admission<Self::Pin>, L::Error, Self::ContentId>> + Send;
 
-    /// The declaration context over `scope`: the union of the summary facts
-    /// of its stubs. Never loads or reloads a body.
-    fn declarations<'h>(
-        &self,
-        scope: impl IntoIterator<Item = &'h OntologyHandle<Self::ContentId>>,
-    ) -> Self::Declarations;
+    /// The declaration context over `scope`: one lookup that answers with
+    /// the union of what the stubs of `scope` declare.
+    ///
+    /// Asynchronous and given the loader, so a pool may do storage work to
+    /// build it; the lookups themselves are asynchronous as well
+    /// ([`DeclarationContext::declared_kinds`]). A pool avoids reloading a
+    /// body to answer where it can: from what its stubs keep, or from the
+    /// loader's own storage.
+    ///
+    /// # Errors
+    ///
+    /// [`RegistryError::NotAdmitted`] when a handle of `scope` is unknown
+    /// to this pool: a context that silently left an ontology out would
+    /// decode differently.
+    fn declarations<'p, L: PoolLoader<Self>>(
+        &'p self,
+        loader: &'p L,
+        scope: &'p [OntologyHandle<Self::ContentId>],
+    ) -> impl Future<Output = RegistryResult<Self::Declarations, L::Error, Self::ContentId>> + Send;
 
     /// Stream the body behind a handle, decoded under `declarations`: its
-    /// ontology annotations, then its axioms. A pool accounts for, evicts
-    /// and reloads the annotations with the axioms.
+    /// ontology annotations and axioms. A pool accounts for, evicts and
+    /// reloads the annotations with the axioms.
     /// When they are not resident, the pool loads them through `loader` and
     /// fails with [`RegistryError::ContentChanged`] if the content differs
     /// from the stub's, or with [`RegistryError::Thrashing`] if reloads
     /// dominate.
-    fn items<'p, L: OntologyLoader>(
+    fn items<'p, L: PoolLoader<Self>>(
         &'p self,
         loader: &'p L,
         handle: &'p OntologyHandle<Self::ContentId>,
