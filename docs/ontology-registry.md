@@ -11,7 +11,10 @@ ontology annotations readable: the body of a document is now a stream of
 followed a second, independent implementation, built on a content-addressed
 graph store to test whether the contracts fit before they settle. It worked,
 and it showed six places where the contracts assumed the reference pool's
-choices; "What the second implementation changed" lists them. The traits and
+choices; "What the second implementation changed" lists them. A fourth
+revision (2026-12-21) followed that implementation's move onto the generic
+reference pool: a loader can now give a document's declarations again, so a
+stub need not keep a reference into storage (see "DeclarationContext"). The traits and
 value types live in this crate; implementations live elsewhere.
 
 ## In plain language
@@ -246,6 +249,8 @@ pub trait OntologyLoader: Send + Sync {
         -> impl Future<Output = Result<Self::Fingerprint, Self::Error>> + Send;
     fn summarize(&self, source: &DocumentSource)
         -> impl Future<Output = Result<DocumentSummary<Self::Declarations>, Self::Error>> + Send;
+    fn declarations(&self, source: &DocumentSource)        // provided: summarize, minus the header
+        -> impl Future<Output = Result<Self::Declarations, Self::Error>> + Send { .. }
     fn open<D: DeclarationContext + 'static>(&self, source: &DocumentSource, declarations: D)
         -> impl Future<Output = Result<OpenedDocument<Self::Items<D>>, Self::Error>> + Send;
 }
@@ -261,6 +266,10 @@ Catalogs, file systems, HTTP, graph stores and codecs plug in here.
   Declarations never need one, so the summary can be read before the imports
   are resolved, and it answers with exactly the `Declaration` axioms the body
   yields under any context. It keeps no ontology annotation.
+- `declarations` gives the same lookup again, without the header. It is a
+  provided method (it calls `summarize`), so no loader has to write it. A
+  pool whose stubs keep no declarations calls it to build a scope's context
+  (see "DeclarationContext").
 - `open` yields the header, then the body as a stream of `DocumentItem`s
   decoded under the declaration context `D` and never materialized. The
   stream owns `D`, so it borrows nothing from the caller.
@@ -470,7 +479,7 @@ trait is used at two levels:
 | Level | Type | Who defines it | What it is |
 | --- | --- | --- | --- |
 | One document | `OntologyLoader::Declarations` | The loader | What `summarize` returns beside the header |
-| What a stub keeps | `OntologyPool::StubDeclarations` | The pool | Built `From` the loader's value; outlives eviction |
+| What a stub keeps | `OntologyPool::StubDeclarations` | The pool | Built `From` the loader's value; outlives eviction. May be nothing at all |
 | A scope of documents | `OntologyPool::Declarations` | The pool | One lookup over the stubs of an imports closure; passed to `open` |
 
 How the pieces move:
@@ -480,7 +489,9 @@ How the pieces move:
    (`L::stub_declarations`) and keeps the result on the stub.
 2. `OntologyPool::declarations(loader, scope)` builds the context over a set
    of stubs. It is asynchronous and has the loader, so a pool may do storage
-   work to build it. A handle the pool does not know is `NotAdmitted`.
+   work to build it: a pool whose stubs keep no declarations asks the loader
+   for each document's lookup with `OntologyLoader::declarations(source)`. A
+   handle the pool does not know is `NotAdmitted`.
 3. `OntologyRegistry::declarations(handle)` picks the scope: the stubs of the
    handle's imports closure, without the handle itself. The default
    `OntologyRegistry::items` passes that context to `OntologyPool::items`,
@@ -497,6 +508,22 @@ How the pieces move:
   identity of the graph. Its size does not depend on the graph. A lookup
   awaits one query of the store. The pool keeps the reference on the stub
   and the scope's context asks each graph of the scope.
+- *In storage, with nothing on the stub.* The pool's `StubDeclarations` is
+  an empty marker. When a scope's context is built, the pool asks the loader
+  for each document's reference (`OntologyLoader::declarations`) and the
+  context owns them. No reference into the store outlives the context, and
+  the pool's type does not mention the store.
+
+**Why the loader can give declarations again.** With the reference on the
+stub, a stub holds a reader of the store for as long as the pool lives, and
+the pool's type names the store's type. The second implementation's store is
+a type parameter, so its pool became generic over the store, and every stub
+kept a reader open. `OntologyPool::declarations` was always given the loader
+"so a pool may do storage work", but the loader had no method a pool could
+call for that: `summarize` reads the header too. `OntologyLoader::declarations`
+is that method. Because the answer describes the document as it is now, a
+pool that keeps a content identity fingerprints the source first and raises
+`ContentChanged` when it no longer matches the stub.
 
 **Why this changed.** Before this revision `DocumentSummary` held
 `DeclarationFacts`, and `OntologyPool::declarations` was synchronous and saw
@@ -517,7 +544,8 @@ Rules for either kind:
   decoded, and the context of an ontology is the same on its first load and
   on every reload.
 - What a stub keeps must be small, or be memory the pool owns up to in its
-  documentation (the reference pool's `docs/limits.md` does).
+  documentation (the reference pool's `docs/limits.md` does). It may be
+  nothing, when the pool asks the loader instead.
 - A lookup should not decode a body again where the implementation can avoid
   it. Both kinds above avoid it completely.
 
@@ -699,16 +727,18 @@ across machines and CI.
 5. **Reload.** The next `items(handle)` reopens `handle.source()` through the
    caller's loader; the pool re-derives its `ContentId` and checks it. A pool
    whose `ContentId` comes from the fingerprint checks before decoding. The
-   declaration context comes from what the stubs keep, so nothing else is
-   reloaded.
+   declaration context comes from what the stubs keep, or from the loader's
+   `declarations`, so no other body is reloaded.
 6. **Release.** The consumer releases its pins with `release(self)`; `Drop`
    covers a forgotten pin.
 
 ### Stub summaries
 
 A stub carries the document's declarations, as the pool's
-`StubDeclarations`: in-memory `DeclarationFacts` or a reference into storage.
-They serve the declaration context and survive eviction. Ontology annotations
+`StubDeclarations`: in-memory `DeclarationFacts`, a reference into storage,
+or nothing when the pool asks the loader for them
+(`OntologyLoader::declarations`). What is kept serves the declaration
+context and survives eviction. Ontology annotations
 are never kept on a stub; they are evicted with the axioms. Further facts
 (per-`AxiomKind` counts, for example) can be added to `DocumentSummary` later
 without changing the traits.
