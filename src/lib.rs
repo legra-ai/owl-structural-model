@@ -14,6 +14,8 @@ mod class_boolean;
 mod class_expression;
 mod class_expression_input;
 mod class_restriction;
+mod comment;
+mod comment_track;
 mod data_arity;
 mod data_axiom;
 mod data_range;
@@ -38,6 +40,8 @@ pub use annotation::{Annotation, AnnotationSubject, AnnotationValue, AxiomAnnota
 pub use axiom::Axiom;
 pub use cardinality::Cardinality;
 pub use class_expression::{ClassExpression, ObjectPropertyExpression};
+pub use comment::{Comment, CommentPlace, EventNumber, Occurrences};
+pub use comment_track::{CommentTrack, EventRole};
 pub use data_arity::DataArity;
 pub use data_range::{DataRange, FacetRestriction};
 pub use entity::{Entity, EntityKind};
@@ -50,7 +54,7 @@ pub use operand_set::{OperandSet, UnorderedPair};
 pub use operands::OperandList;
 pub use patch::{OntologyPatch, OntologyPatchOperation};
 pub use property_chain::{ObjectPropertyChain, SubObjectPropertyExpression};
-pub use rdf_structural_model::{BlankNodeId, Literal as OwlLiteral};
+pub use rdf_structural_model::{BlankNodeId, DocumentPosition, Literal as OwlLiteral};
 pub use registry::{
     Admission, ApproxBytes, ByteDigest, ContentOf, DeclarationContext, DeclarationFacts,
     DeclarationLookupError, DeclarationsOf, DigestAlgorithm, DocumentItem, DocumentLocation,
