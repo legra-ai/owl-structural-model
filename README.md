@@ -203,6 +203,15 @@ Use `ClassExpression::thing()`/`nothing()` and `is_thing()`/`is_nothing()` for t
 standard construction and classification. Inverses contain a named property IRI,
 rather than recursively nesting inverse expressions.
 
+## Comments
+
+A comment is not part of an ontology, and no value of this crate holds one. The
+codecs for the OWL syntaxes hand comments over beside their events, and share the
+types for that: a `Comment` has its text and its position, and its `CommentPlace`
+tells which event it belongs to, so that it can go along when a program changes
+the order of the axioms. `Occurrences` counts what a reader has passed without an
+event, such as comments that nobody asked for.
+
 ## Scope and memory
 
 The crate models individual structural values and explicit, caller-owned
