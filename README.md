@@ -212,6 +212,10 @@ tells which event it belongs to, so that it can go along when a program changes
 the order of the axioms. `Occurrences` counts what a reader has passed without an
 event, such as comments that nobody asked for.
 
+A reader finds those places with a `CommentTrack`. It knows no syntax: the reader
+tells it about white space, tokens, comments and events in the order of the
+document.
+
 ## Scope and memory
 
 The crate models individual structural values and explicit, caller-owned
