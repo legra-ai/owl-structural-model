@@ -34,6 +34,14 @@ impl Comment {
         &self.text
     }
 
+    /// The lines of the text, without their breaks. A syntax whose comments
+    /// end with their line writes each as a comment.
+    pub fn lines(&self) -> impl Iterator<Item = &str> {
+        let lines = self.text.split('\n');
+        // `\r\n` is one line break.
+        lines.flat_map(|line| line.strip_suffix('\r').unwrap_or(line).split('\r'))
+    }
+
     /// Where the comment starts in the document.
     #[must_use]
     pub const fn position(&self) -> DocumentPosition {

@@ -214,7 +214,7 @@ event, such as comments that nobody asked for.
 
 A reader finds those places with a `CommentTrack`. It knows no syntax: the reader
 tells it about white space, tokens, comments and events in the order of the
-document.
+document. A writer takes the comments of an event with it, as `EventComments`.
 
 ## Scope and memory
 

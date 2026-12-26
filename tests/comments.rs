@@ -3,7 +3,8 @@
 use std::num::NonZeroUsize;
 
 use owl_structural_model::{
-    Comment, CommentPlace, CommentTrack, DocumentPosition, EventNumber, EventRole, Occurrences,
+    Comment, CommentPlace, CommentTrack, DocumentPosition, EventComments, EventNumber, EventRole,
+    Occurrences,
 };
 
 /// Reads a line-based syntax: `#` starts a comment up to the end of the line,
@@ -146,4 +147,42 @@ fn occurrences_are_counted_from_the_first() {
     comments.add(first);
     comments.add(first.after(b"b\n"));
     assert_eq!((comments.count(), comments.first()), (2, Some(first)));
+}
+
+#[test]
+fn a_comment_has_lines() {
+    let lines = |text: &str| {
+        let comment = Comment::new(text.to_owned(), DocumentPosition::START, false);
+        comment.lines().map(str::to_owned).collect::<Vec<_>>()
+    };
+    assert_eq!(lines(""), [""]);
+    assert_eq!(lines(" a "), [" a "]);
+    assert_eq!(lines("a\nb\r\n\rc\n"), ["a", "b", "", "c", ""]);
+}
+
+#[test]
+fn a_line_ends_with_one_comment_of_a_single_line() {
+    let comment = |text: &str| Comment::new(text.to_owned(), DocumentPosition::START, false);
+    let above = [comment("a"), comment("b")];
+    let split = |beside: &[Comment]| {
+        let comments = EventComments {
+            above: &above,
+            beside,
+        };
+        assert!(!comments.is_empty());
+        let own = comments.on_own_lines().map(Comment::text);
+        (
+            own.collect::<Vec<_>>().join(" "),
+            comments.at_line_end().map(|it| it.text().to_owned()),
+        )
+    };
+    assert_eq!(split(&[]), ("a b".to_owned(), None));
+    let one = Some("c".to_owned());
+    assert_eq!(split(&[comment("c")]), ("a b".to_owned(), one.clone()));
+    assert_eq!(
+        split(&[comment("c"), comment("d")]),
+        ("a b d".to_owned(), one)
+    );
+    assert_eq!(split(&[comment("c\nd")]), ("a b c\nd".to_owned(), None));
+    assert!(EventComments::default().is_empty());
 }
