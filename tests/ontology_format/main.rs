@@ -117,7 +117,7 @@ async fn a_changed_or_absent_document_is_named_as_such() {
     assert_eq!(changed.unwrap_err().kind(), FormatErrorKind::Changed);
     let absent = read(Absent, DocumentSyntax::Functional).await.unwrap_err();
     assert_eq!(absent.kind(), FormatErrorKind::Source);
-    assert!(absent.source().unwrap().is::<BytesError>());
+    assert!(absent.cause().unwrap().is::<BytesError>());
 }
 
 #[tokio::test]
@@ -148,7 +148,7 @@ async fn bytes_that_were_already_read_do_not_move_the_position() {
             error.to_string(),
             format!("line {last}: \"nonsense\" is no statement")
         );
-        assert!(error.source().unwrap().is::<NoStatement>());
+        assert!(error.cause().unwrap().is::<NoStatement>());
         assert!(items.iter().all(Result::is_ok));
     }
 }
@@ -231,6 +231,37 @@ async fn a_tuple_reads_what_its_formats_read_and_refuses_the_rest() {
     check((n, n, n, n, n, last)).await;
     check((n, n, n, n, n, n, last)).await;
     check((n, n, n, n, n, n, n, last)).await;
+}
+
+#[test]
+fn a_printed_chain_of_errors_says_nothing_twice() {
+    #[derive(Debug, thiserror::Error)]
+    #[error("the literal has no end")]
+    struct Codec(#[source] std::num::ParseIntError);
+    let number = "x".parse::<u8>().unwrap_err();
+    let absent = std::io::Error::from(std::io::ErrorKind::NotFound);
+    for (error, expected) in [
+        (
+            FormatError::decode(Codec(number.clone())),
+            vec!["the literal has no end".to_owned(), number.to_string()],
+        ),
+        (
+            FormatError::from(BytesError::from(std::io::Error::from(absent.kind()))),
+            vec![format!("the document could not be opened: {absent}")],
+        ),
+        (
+            FormatError::unsupported(DocumentSyntax::RdfXml),
+            vec!["no format was given for RDF/XML".to_owned()],
+        ),
+    ] {
+        let mut chain = vec![error.to_string()];
+        let mut next = error.source();
+        while let Some(source) = next {
+            chain.push(source.to_string());
+            next = source.source();
+        }
+        assert_eq!(chain, expected);
+    }
 }
 
 #[test]

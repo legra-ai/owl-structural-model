@@ -228,7 +228,8 @@ decides which codecs, in which versions, stand behind it:
   `OpenedDocument::from_events` makes that from the events of a codec.
 - `DocumentBytes` is where the bytes come from. The format may open them twice if
   `passes` says so; `ReadOnce` is for a source such as standard input.
-- `FormatError` keeps the codec's own error and its line.
+- `FormatError` says what went wrong and in which line; `cause` gives the codec's
+  own error.
 
 The trait opens no files. `tests/ontology_format/formats.rs` has two small
 formats.

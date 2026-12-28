@@ -1,5 +1,7 @@
 //! Located documents and what a loader reads from them.
 
+use std::fmt;
+
 use super::{DocumentLocation, ImportIri};
 use crate::OntologyId;
 
@@ -86,6 +88,26 @@ impl DocumentSyntax {
     #[must_use]
     pub const fn decodes_under_declarations(self) -> bool {
         self.is_rdf() || matches!(self, Self::Manchester | Self::Obo)
+    }
+}
+
+/// The name of the syntax as its specification writes it, for messages.
+impl fmt::Display for DocumentSyntax {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.pad(match self {
+            Self::Functional => "OWL 2 Functional-Style Syntax",
+            Self::OwlXml => "OWL/XML",
+            Self::Manchester => "OWL 2 Manchester Syntax",
+            Self::RdfXml => "RDF/XML",
+            Self::Turtle => "Turtle",
+            Self::NTriples => "N-Triples",
+            Self::JsonLd => "JSON-LD",
+            Self::OwlJson => "OWL/JSON",
+            Self::N3 => "Notation3",
+            Self::Rdfa => "RDFa",
+            Self::Obo => "OBO Flat File Format",
+            Self::StoredGraph => "a stored RDF graph",
+        })
     }
 }
 

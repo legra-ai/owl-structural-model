@@ -10,7 +10,10 @@ type Cause = Box<dyn Error + Send + Sync>;
 /// Why a format could not read a document, and where in it. The caller knows
 /// which document.
 ///
-/// [`source`](Error::source) gives the codec's own error.
+/// The message is complete: it has the position and the text of the codec's own
+/// error. [`source`](Error::source) therefore starts behind that error, so that
+/// a program that prints the whole chain says nothing twice.
+/// [`cause`](Self::cause) gives the codec's own error.
 #[derive(Debug)]
 pub struct FormatError(Box<Details>);
 
@@ -37,7 +40,7 @@ pub enum FormatErrorKind {
     Header,
     /// The codec refused the document.
     Decode,
-    /// A memory limit was reached; the source says which.
+    /// A memory limit was reached; the message says which.
     Limit,
     /// A statement has no meaning in OWL 2, and refusals are fatal.
     Refused,
@@ -104,6 +107,16 @@ impl FormatError {
         self.0.position
     }
 
+    /// The error of the codec, the mapping or the source of the bytes, for a
+    /// caller that downcasts it.
+    #[must_use]
+    pub fn cause(&self) -> Option<&(dyn Error + Send + Sync + 'static)> {
+        match &self.0.cause {
+            Reason::Cause(cause) => Some(&**cause),
+            Reason::Text(_) | Reason::Unsupported(_) => None,
+        }
+    }
+
     fn new(kind: FormatErrorKind, cause: Reason) -> Self {
         Self(Box::new(Details {
             kind,
@@ -139,7 +152,7 @@ impl fmt::Display for FormatError {
         match &self.0.cause {
             Reason::Text(reason) => formatter.write_str(reason),
             Reason::Unsupported(syntax) => {
-                write!(formatter, "no format was given for {syntax:?} documents")
+                write!(formatter, "no format was given for {syntax}")
             }
             Reason::Cause(cause) => write!(formatter, "{cause}"),
         }
@@ -148,9 +161,6 @@ impl fmt::Display for FormatError {
 
 impl Error for FormatError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
-        match &self.0.cause {
-            Reason::Cause(cause) => Some(&**cause),
-            Reason::Text(_) | Reason::Unsupported(_) => None,
-        }
+        self.cause()?.source()
     }
 }
