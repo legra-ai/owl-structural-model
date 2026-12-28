@@ -181,6 +181,9 @@ fn every_document_syntax_is_listed_once() {
     let listed: std::collections::HashSet<_> = DocumentSyntax::ALL.iter().copied().collect();
     assert_eq!(listed.len(), DocumentSyntax::ALL.len());
     assert_eq!(listed.len(), 12);
+    let names: std::collections::HashSet<_> = listed.iter().map(ToString::to_string).collect();
+    assert_eq!(names.len(), 12);
+    assert_eq!(DocumentSyntax::RdfXml.to_string(), "RDF/XML");
 }
 
 #[tokio::test]

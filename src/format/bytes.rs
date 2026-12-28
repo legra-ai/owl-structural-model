@@ -27,15 +27,22 @@ pub trait DocumentBytes: Send {
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum BytesError {
-    /// The source could not be opened.
+    /// The source could not be opened. The message has the text of the error,
+    /// so that error is not a source of this one.
     #[error("the document could not be opened: {0}")]
-    Io(#[from] io::Error),
+    Io(io::Error),
     /// The bytes can be read only once, and they were.
     #[error("the document has to be read twice, and its source can be read only once")]
     ReadOnce,
     /// The document is no longer the one that was opened first.
     #[error("the document changed while it was being read")]
     Changed,
+}
+
+impl From<io::Error> for BytesError {
+    fn from(error: io::Error) -> Self {
+        Self::Io(error)
+    }
 }
 
 /// Bytes in memory; every pass starts again and copies nothing.
