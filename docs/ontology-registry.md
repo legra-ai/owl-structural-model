@@ -118,7 +118,7 @@ All identifiers are newtypes with construction on the type; none is a `String`.
 | --- | --- |
 | `ImportIri` | The IRI an `Import(...)` directive names: an ontology IRI or a version IRI |
 | `DocumentLocation` | Where a loader reads bytes (file, URL, catalog-mapped IRI, store reference). Machine-dependent; never part of an ordering |
-| `DocumentSyntax` | Functional, OWL/XML, Manchester, RDF/XML, Turtle, N-Triples, JSON-LD, and `StoredGraph` for an RDF graph already held in a store, which has no concrete syntax (`#[non_exhaustive]`). `is_rdf()`, `is_text()` and `decodes_under_declarations()` classify them |
+| `DocumentSyntax` | Functional, OWL/XML, Manchester, RDF/XML, Turtle, N-Triples, JSON-LD, OWL/JSON, N3, RDFa, OBO, and `StoredGraph` for an RDF graph already held in a store, which has no concrete syntax (`#[non_exhaustive]`). `ALL` lists them; `is_rdf()`, `is_text()` and `decodes_under_declarations()` classify them |
 | `DocumentSource` | A location plus its syntax: what a loader opens, and opens again after eviction |
 | `OntologyHeader` | Declared `OntologyId` and direct imports; bounded by the number of imports. No ontology annotations |
 | `DocumentItem` | One item of a document's body: `OntologyAnnotation(Box<Annotation>)` or `Axiom(Axiom)` |
@@ -283,6 +283,10 @@ axioms come from the RDF reverse mapping), `is_text()` is false, and
 `decodes_under_declarations()` tells a pool whether a decoded body depends on
 the declaration context, so that no implementation keeps its own list of
 syntaxes.
+
+A loader need not know any codec. With the feature `format`, `OntologyFormat`
+is the contract for one or more syntaxes: the loader finds the document and
+opens its bytes, and the format that its caller supplied reads them.
 
 A syntax whose imports can only be known after the body may need two passes
 over the bytes, never a materialized body.
