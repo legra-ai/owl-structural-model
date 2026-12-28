@@ -230,7 +230,8 @@ decides which codecs, in which versions, stand behind it:
   `passes` says so; `ReadOnce` is for a source such as standard input.
 - `FormatError` keeps the codec's own error and its line.
 
-The trait opens no files. `tests/ontology_format.rs` has two small formats.
+The trait opens no files. `tests/ontology_format/formats.rs` has two small
+formats.
 
 ## Scope and memory
 
