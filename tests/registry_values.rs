@@ -152,17 +152,35 @@ fn a_stored_graph_is_an_rdf_document_without_a_concrete_syntax() {
         DocumentSyntax::Turtle,
         DocumentSyntax::NTriples,
         DocumentSyntax::JsonLd,
+        DocumentSyntax::N3,
+        DocumentSyntax::Rdfa,
     ] {
         assert!(text.is_rdf() && text.is_text() && text.decodes_under_declarations());
     }
     for grammar in [
         DocumentSyntax::Functional,
         DocumentSyntax::OwlXml,
-        DocumentSyntax::Manchester,
+        DocumentSyntax::OwlJson,
     ] {
         assert!(!grammar.is_rdf() && grammar.is_text());
         assert!(!grammar.decodes_under_declarations());
     }
+}
+
+#[test]
+fn a_restriction_in_manchester_or_obo_depends_on_the_imports() {
+    // `p some x` is an object or a data restriction; an import may say which.
+    for syntax in [DocumentSyntax::Manchester, DocumentSyntax::Obo] {
+        assert!(!syntax.is_rdf() && syntax.is_text());
+        assert!(syntax.decodes_under_declarations());
+    }
+}
+
+#[test]
+fn every_document_syntax_is_listed_once() {
+    let listed: std::collections::HashSet<_> = DocumentSyntax::ALL.iter().copied().collect();
+    assert_eq!(listed.len(), DocumentSyntax::ALL.len());
+    assert_eq!(listed.len(), 12);
 }
 
 #[tokio::test]

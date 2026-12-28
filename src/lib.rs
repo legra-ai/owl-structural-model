@@ -23,6 +23,8 @@ mod data_range_input;
 mod entity;
 mod error;
 mod event_comments;
+#[cfg(feature = "format")]
+mod format;
 mod individual;
 mod key;
 mod kind;
@@ -48,6 +50,11 @@ pub use data_range::{DataRange, FacetRestriction};
 pub use entity::{Entity, EntityKind};
 pub use error::StructuralModelError;
 pub use event_comments::EventComments;
+#[cfg(feature = "format")]
+pub use format::{
+    BytesError, DocumentBytes, DocumentEvent, EitherItems, EventItems, FormatError,
+    FormatErrorKind, FormatInput, OntologyFormat, Passes, ReadOnce,
+};
 pub use individual::Individual;
 pub use key::KeyProperties;
 pub use kind::{AxiomKind, ClassExpressionKind, DataRangeKind};

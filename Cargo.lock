@@ -228,6 +228,7 @@ name = "owl-structural-model"
 version = "2.3.50"
 dependencies = [
  "futures-core",
+ "futures-util",
  "iri-rfc3987",
  "postcard",
  "proptest",

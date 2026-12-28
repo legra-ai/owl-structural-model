@@ -22,6 +22,14 @@ pub enum DocumentSyntax {
     NTriples,
     /// JSON-LD.
     JsonLd,
+    /// OWL 2 in JSON.
+    OwlJson,
+    /// Notation3.
+    N3,
+    /// `RDFa` in HTML or XML.
+    Rdfa,
+    /// OBO Flat File Format.
+    Obo,
     /// An RDF graph held in a store, already parsed: there is no text and
     /// no concrete syntax. The [`DocumentLocation`] names the graph in the
     /// store.
@@ -29,13 +37,35 @@ pub enum DocumentSyntax {
 }
 
 impl DocumentSyntax {
+    /// Every syntax that this version knows, for lists and help texts.
+    pub const ALL: &'static [Self] = &[
+        Self::Functional,
+        Self::OwlXml,
+        Self::Manchester,
+        Self::RdfXml,
+        Self::Turtle,
+        Self::NTriples,
+        Self::JsonLd,
+        Self::OwlJson,
+        Self::N3,
+        Self::Rdfa,
+        Self::Obo,
+        Self::StoredGraph,
+    ];
+
     /// Whether the document is an RDF graph, in a concrete RDF syntax or
     /// stored: its axioms are read by the RDF reverse mapping.
     #[must_use]
     pub const fn is_rdf(self) -> bool {
         matches!(
             self,
-            Self::RdfXml | Self::Turtle | Self::NTriples | Self::JsonLd | Self::StoredGraph
+            Self::RdfXml
+                | Self::Turtle
+                | Self::NTriples
+                | Self::JsonLd
+                | Self::N3
+                | Self::Rdfa
+                | Self::StoredGraph
         )
     }
 
@@ -48,13 +78,14 @@ impl DocumentSyntax {
 
     /// Whether decoding depends on the declaration context: the RDF
     /// reverse mapping types entities from declarations that may sit in an
-    /// imported ontology, while the Functional-Style, OWL/XML and
-    /// Manchester grammars say what each entity is. A pool that shares one
-    /// decoded body between readers keys it by the context when this is
-    /// `true`.
+    /// imported ontology. So does Manchester Syntax for a property in a
+    /// restriction (`p some x` is an object or a data restriction), and OBO
+    /// for a relation. The Functional-Style, OWL/XML and OWL/JSON grammars
+    /// say what each entity is. A pool that shares one decoded body between
+    /// readers keys it by the context when this is `true`.
     #[must_use]
     pub const fn decodes_under_declarations(self) -> bool {
-        self.is_rdf()
+        self.is_rdf() || matches!(self, Self::Manchester | Self::Obo)
     }
 }
 

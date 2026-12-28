@@ -119,8 +119,9 @@ jobs:
           components: clippy
           rustflags: -D warnings
       - run: ./scripts/fmt.sh --check
-      - run: cargo test --locked --all-targets
-      - run: cargo test --locked --doc
+      - run: cargo test --locked --all-targets --all-features
+      - run: cargo test --locked --doc --all-features
+      - run: cargo clippy --locked -- -D warnings
       - run: python3 scripts/test-package.py
       - run: python3 scripts/test-commit-policy.py
       - run: python3 scripts/test_specification_coverage.py

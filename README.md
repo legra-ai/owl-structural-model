@@ -216,6 +216,22 @@ A reader finds those places with a `CommentTrack`. It knows no syntax: the reade
 tells it about white space, tokens, comments and events in the order of the
 document. A writer takes the comments of an event with it, as `EventComments`.
 
+## Formats supplied by the caller
+
+A loader or a tool that reads ontology documents need not depend on a codec.
+With the feature `format` it takes any `OntologyFormat`, and the application
+decides which codecs, in which versions, stand behind it:
+
+- `reads` says which syntaxes a format reads. A tuple of two to eight formats is
+  a format.
+- `open` gives the header, then the axioms as a stream with back-pressure.
+  `OpenedDocument::from_events` makes that from the events of a codec.
+- `DocumentBytes` is where the bytes come from. The format may open them twice if
+  `passes` says so; `ReadOnce` is for a source such as standard input.
+- `FormatError` keeps the codec's own error and its line.
+
+The trait opens no files. `tests/ontology_format.rs` has two small formats.
+
 ## Scope and memory
 
 The crate models individual structural values and explicit, caller-owned
