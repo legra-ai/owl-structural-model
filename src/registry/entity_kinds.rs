@@ -1,5 +1,6 @@
 //! A compact set of entity kinds.
 
+use super::iri_table::Flags;
 use crate::EntityKind;
 
 /// The entity kinds one IRI is declared as: a set of at most six kinds.
@@ -64,6 +65,16 @@ impl EntityKinds {
             EntityKind::NamedIndividual => 16,
             EntityKind::Datatype => 32,
         }
+    }
+}
+
+impl Flags for EntityKinds {
+    fn to_byte(self) -> u8 {
+        self.0
+    }
+
+    fn from_byte(byte: u8) -> Self {
+        Self(byte)
     }
 }
 

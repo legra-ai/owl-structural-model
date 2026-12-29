@@ -42,6 +42,7 @@ all-features = true
 
 [dependencies]
 futures-core = { version = "0.3", default-features = false }
+hashbrown = { version = "0.17.2", default-features = false }
 iri-rfc3987 = "0.3.22"
 rdf-structural-model = "0.7.37"
 serde = { version = "1", features = ["derive"] }
