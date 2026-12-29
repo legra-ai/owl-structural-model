@@ -36,6 +36,7 @@ mod property_axiom;
 mod property_chain;
 mod property_schema;
 mod registry;
+mod space_before;
 mod unary_data_range;
 mod vocabulary;
 

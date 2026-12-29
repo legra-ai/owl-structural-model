@@ -186,3 +186,120 @@ fn a_line_ends_with_one_comment_of_a_single_line() {
     assert_eq!(split(&[comment("c\nd")]), ("a b c\nd".to_owned(), None));
     assert!(EventComments::default().is_empty());
 }
+
+/// The facts about the white space before each comment of `text`.
+fn facts(text: &str) -> Vec<(Option<u32>, bool)> {
+    let (_, comments) = read(&format!("{text}\n$"), false, 1 << 16);
+    let facts = comments
+        .iter()
+        .map(|(_, comment)| (comment.indent(), comment.follows_empty_line()));
+    facts.collect()
+}
+
+#[test]
+fn a_comment_tells_the_white_space_before_it() {
+    let own = |indent| (Some(indent), false);
+    let after_empty = |indent| (Some(indent), true);
+    let beside = (None, false);
+    for (text, expected) in [
+        // At the start of a document.
+        ("#a", vec![own(0)]),
+        ("  #a", vec![own(2)]),
+        ("\n#a", vec![after_empty(0)]),
+        // After a token.
+        ("x#a", vec![beside]),
+        ("x  #a", vec![beside]),
+        ("x\n#a", vec![own(0)]),
+        ("x\n    #a", vec![own(4)]),
+        ("x\n\n    #a", vec![after_empty(4)]),
+        ("x    \n#a", vec![own(0)]),
+        ("x\n \r #a", vec![after_empty(1)]),
+        // After another comment.
+        ("#a\n#b", vec![own(0), own(0)]),
+        (" #a\n  #b", vec![own(1), own(2)]),
+        ("#a\n\n#b", vec![own(0), after_empty(0)]),
+        // A line with white space alone is empty.
+        ("#a\n   \n #b", vec![own(0), after_empty(1)]),
+        // An empty line before the first of two is not before the second.
+        ("x\n\n#a\n#b", vec![after_empty(0), own(0)]),
+        ("x #a\n#b\nx\n#c", vec![beside, own(0), own(0)]),
+    ] {
+        assert_eq!(facts(text), expected, "{text:?}");
+        let windows = text.replace('\n', "\r\n");
+        if !text.contains('\r') {
+            assert_eq!(facts(&windows), expected, "{windows:?}");
+            // A carriage return alone ends a line as well.
+            let old = text.replace('\n', "\r");
+            assert_eq!(facts(&old), expected, "{old:?}");
+        }
+    }
+}
+
+/// The only comment after a token and `space`, which comes in the pieces that
+/// end where `cuts` has a bit.
+fn after_pieces(space: &[u8], cuts: u32) -> Comment {
+    let mut track = CommentTrack::default();
+    track.capture(NonZeroUsize::new(1 << 10).unwrap());
+    track.token();
+    let mut start = 0;
+    for end in 1..=space.len() {
+        if end == space.len() || cuts & (1 << (end - 1)) != 0 {
+            track.space(&space[start..end]);
+            // An empty piece says nothing.
+            track.space(&[]);
+            start = end;
+        }
+    }
+    track.comment("a", DocumentPosition::START);
+    track.event(EventRole::End, false);
+    let mut comments = track.take();
+    assert_eq!(comments.len(), 1);
+    comments.remove(0).1
+}
+
+#[test]
+fn white_space_can_come_in_any_pieces() {
+    for (space, indent, follows_empty_line) in [
+        ("   ", None, false),
+        ("\r\n", Some(0), false),
+        ("\r\n\r\n", Some(0), true),
+        (" \r\n\t \r\n  ", Some(2), true),
+        ("\n\r\n \t", Some(2), true),
+        ("\r\n    ", Some(4), false),
+        ("\r\r\n ", Some(1), true),
+        ("\n\r", Some(0), true),
+    ] {
+        for cuts in 0..1 << (space.len() - 1) {
+            let comment = after_pieces(space.as_bytes(), cuts);
+            let facts = (comment.indent(), comment.follows_empty_line());
+            assert_eq!(facts, (indent, follows_empty_line), "{space:?} {cuts:b}");
+        }
+    }
+}
+
+/// Another layout moves a comment, but it is the same comment.
+#[test]
+fn the_white_space_before_a_comment_makes_no_difference_to_equality() {
+    let [close, far] = ["\n", "\n\n    "].map(|space| after_pieces(space.as_bytes(), 0));
+    assert_ne!(close.indent(), far.indent());
+    assert_ne!(close.follows_empty_line(), far.follows_empty_line());
+    assert_eq!(close, far);
+
+    let made = Comment::new("a".to_owned(), DocumentPosition::START, false);
+    assert_eq!((made.indent(), made.follows_empty_line()), (None, false));
+    assert_eq!(made, far);
+    // Its text, position and `is_detached` do.
+    let other = |text: &str, position, is_detached| {
+        assert_ne!(Comment::new(text.to_owned(), position, is_detached), made);
+    };
+    other("b", DocumentPosition::START, false);
+    other("a", DocumentPosition::START.after(b" "), false);
+    other("a", DocumentPosition::START, true);
+}
+
+/// The limit of a reader counts this size, so it should not grow unnoticed.
+#[test]
+#[cfg(target_pointer_width = "64")]
+fn a_comment_takes_48_bytes() {
+    assert_eq!(size_of::<Comment>(), 48);
+}

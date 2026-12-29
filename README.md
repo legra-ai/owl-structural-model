@@ -212,6 +212,10 @@ tells which event it belongs to, so that it can go along when a program changes
 the order of the axioms. `Occurrences` counts what a reader has passed without an
 event, such as comments that nobody asked for.
 
+`Comment::indent` and `Comment::follows_empty_line` tell what white space was
+before a comment. In a syntax without an end mark, a program can use them to
+decide whether a comment belongs to what is above it or to what is below it.
+
 A reader finds those places with a `CommentTrack`. It knows no syntax: the reader
 tells it about white space, tokens, comments and events in the order of the
 document. A writer takes the comments of an event with it, as `EventComments`.
