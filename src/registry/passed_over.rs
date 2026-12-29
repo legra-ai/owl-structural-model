@@ -2,6 +2,8 @@
 
 use std::fmt;
 
+use super::left_out::{FirstLeftOut, LeftOut};
+
 /// What a format did not read of a document, because it cannot belong to the
 /// ontology or is written in a syntax that the format doesn't read.
 ///
@@ -23,6 +25,14 @@ pub struct PassedOver {
     pub named_graph_statements: u64,
     /// Scripts with JSON-LD in a page.
     pub json_ld_scripts: u64,
+    /// Values of a JSON-LD document that are missing from the statements or
+    /// changed in them, such as an invalid IRI.
+    pub json_ld_losses: LeftOut,
+    /// Members that the context of a JSON-LD document does not map. They are
+    /// normal in ordinary JSON, but a misspelt name is one too. A member that
+    /// the context maps to `null` is none: the document says that it is not
+    /// RDF.
+    pub json_ld_unmapped_members: LeftOut,
 }
 
 impl PassedOver {
@@ -30,6 +40,8 @@ impl PassedOver {
     pub const NOTHING: Self = Self {
         named_graph_statements: 0,
         json_ld_scripts: 0,
+        json_ld_losses: LeftOut::NONE,
+        json_ld_unmapped_members: LeftOut::NONE,
     };
 
     /// The same with this number of statements in named graphs.
@@ -46,35 +58,107 @@ impl PassedOver {
         self
     }
 
+    /// The same with these lost values of JSON-LD.
+    #[must_use]
+    pub const fn with_json_ld_losses(mut self, losses: LeftOut) -> Self {
+        self.json_ld_losses = losses;
+        self
+    }
+
+    /// The same with these members that a JSON-LD context does not map.
+    #[must_use]
+    pub const fn with_json_ld_unmapped_members(mut self, members: LeftOut) -> Self {
+        self.json_ld_unmapped_members = members;
+        self
+    }
+
     /// Whether everything was read.
     #[must_use]
     pub const fn is_nothing(self) -> bool {
-        self.named_graph_statements == 0 && self.json_ld_scripts == 0
+        self.named_graph_statements == 0
+            && self.json_ld_scripts == 0
+            && self.json_ld_losses.is_none()
+            && self.json_ld_unmapped_members.is_none()
+    }
+
+    /// What was in a place or syntax that the format does not read.
+    fn unread(self) -> Option<String> {
+        let parts: Vec<_> = [
+            Counted(
+                self.named_graph_statements,
+                "statement in a named graph",
+                "statements in named graphs",
+            ),
+            Counted(
+                self.json_ld_scripts,
+                "script with JSON-LD",
+                "scripts with JSON-LD",
+            ),
+        ]
+        .into_iter()
+        .filter(|part| part.0 > 0)
+        .collect();
+        let total: u64 = parts.iter().fold(0, |sum, part| sum.saturating_add(part.0));
+        let parts: Vec<_> = parts.iter().map(Counted::to_string).collect();
+        let verb = if total == 1 { "was" } else { "were" };
+        (total > 0).then(|| format!("{} {verb} not read", parts.join(" and ")))
+    }
+
+    /// What is missing or wrong in the statements.
+    fn lost(self) -> Option<String> {
+        let losses = self.json_ld_losses;
+        let parts = Counted(
+            losses.count(),
+            "value of the JSON-LD was lost or changed",
+            "values of the JSON-LD were lost or changed",
+        );
+        Some(match (losses.first(), losses.count()) {
+            (_, 0) => return None,
+            (None, _) => parts.to_string(),
+            (Some(first), 1) => format!("{parts}: {first}"),
+            (Some(first), _) => format!("{parts}, the first is {first}"),
+        })
+    }
+
+    /// The members without a meaning in the context.
+    fn unmapped(self) -> Option<String> {
+        let members = self.json_ld_unmapped_members;
+        let parts = Counted(
+            members.count(),
+            "member of the JSON-LD is not mapped by its context",
+            "members of the JSON-LD are not mapped by their context",
+        );
+        let place = members.first().and_then(FirstLeftOut::position);
+        Some(match (place, members.count()) {
+            (_, 0) => return None,
+            (None, _) => parts.to_string(),
+            (Some(place), 1) => format!("{parts}, in line {}", place.line()),
+            (Some(place), _) => format!("{parts}, the first in line {}", place.line()),
+        })
+    }
+}
+
+/// A number with its noun.
+struct Counted(u64, &'static str, &'static str);
+
+impl fmt::Display for Counted {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self(count, one, many) = self;
+        write!(
+            formatter,
+            "{count} {}",
+            if *count == 1 { one } else { many }
+        )
     }
 }
 
 impl fmt::Display for PassedOver {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let statements = match self.named_graph_statements {
-            0 => None,
-            1 => Some("1 statement in a named graph".to_owned()),
-            many => Some(format!("{many} statements in named graphs")),
-        };
-        let scripts = match self.json_ld_scripts {
-            0 => None,
-            1 => Some("1 script with JSON-LD".to_owned()),
-            many => Some(format!("{many} scripts with JSON-LD")),
-        };
-        match (statements, scripts) {
-            (None, None) => formatter.write_str("everything was read"),
-            (Some(statements), Some(scripts)) => {
-                write!(formatter, "{statements} and {scripts} were not read")
-            }
-            (Some(one), None) | (None, Some(one)) => {
-                let single = self.named_graph_statements.max(self.json_ld_scripts) == 1;
-                let verb = if single { "was" } else { "were" };
-                write!(formatter, "{one} {verb} not read")
-            }
+        let parts = [self.unread(), self.lost(), self.unmapped()];
+        let parts: Vec<_> = parts.into_iter().flatten().collect();
+        if parts.is_empty() {
+            return formatter.write_str("everything was read");
         }
+        formatter.write_str(&parts.join("; "))
     }
 }

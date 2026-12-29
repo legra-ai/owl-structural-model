@@ -142,6 +142,7 @@ All identifiers are newtypes with construction on the type; none is a `String`.
 | `Resolution<C>` | What `resolve` returns: the graph and its non-fatal diagnostics |
 | `RegistryDiagnostic<C>`, `OntologyVariant<C>` | Non-fatal findings, such as `DivergentOntology` |
 | `PassedOver` | What a format did not read of a document, as numbers and as a sentence |
+| `LeftOut` | How many parts of one sort were left out, and why and where the first one was |
 | `RegistryError<E, C>`, `ImportGraphError` | Typed failures |
 | `NoDeclarations` | The empty declaration context |
 | `RegistryResult<T, E, C>` | `Result<T, RegistryError<E, C>>` |
