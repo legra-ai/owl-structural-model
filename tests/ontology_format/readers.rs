@@ -1,12 +1,12 @@
 //! Codecs that give events or triples with an `async fn`.
 
-use std::{future::poll_fn, pin::Pin};
+use std::{future::poll_fn, io, pin::Pin};
 
 use futures_core::Stream;
 use owl_structural_model::{
-    Axiom, DeclarationContext, DocumentBytes, DocumentEvent, DocumentItem, DocumentSyntax, Entity,
-    EventReader, FormatError, FormatErrorKind, FormatInput, NoDeclarations, OntologyFormat,
-    OntologyId, OpenedDocument, PassedOver, Pulled, TripleFormat, TripleReader,
+    Axiom, BytesError, DeclarationContext, DocumentBytes, DocumentEvent, DocumentItem,
+    DocumentSyntax, Entity, EventReader, FormatError, FormatErrorKind, FormatInput, NoDeclarations,
+    OntologyFormat, OntologyId, OpenedDocument, PassedOver, Pulled, TripleFormat, TripleReader,
 };
 use rdf_structural_model::{Subject, Term, Triple};
 use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader, Lines};
@@ -169,4 +169,18 @@ fn an_error_says_what_was_not_read() {
     );
     let complete = FormatError::header("no ontology").passing_over(PassedOver::NOTHING);
     assert_eq!(complete.to_string(), "no ontology");
+}
+
+/// A connection that breaks is not the fault of the document.
+#[test]
+fn a_source_that_fails_while_it_is_read_is_not_a_broken_document() {
+    let reset = io::Error::from(io::ErrorKind::ConnectionReset);
+    let text = format!("the document could not be opened or read: {reset}");
+    let error = FormatError::read_failed(reset);
+    assert_eq!(error.kind(), FormatErrorKind::Source);
+    assert_eq!(error.to_string(), text);
+    assert!(matches!(
+        error.cause().unwrap().downcast_ref(),
+        Some(BytesError::Io(_))
+    ));
 }

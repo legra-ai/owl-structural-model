@@ -229,7 +229,9 @@ fn a_printed_chain_of_errors_says_nothing_twice() {
         ),
         (
             FormatError::from(BytesError::from(std::io::Error::from(absent.kind()))),
-            vec![format!("the document could not be opened: {absent}")],
+            vec![format!(
+                "the document could not be opened or read: {absent}"
+            )],
         ),
         (
             FormatError::unsupported(DocumentSyntax::RdfXml),

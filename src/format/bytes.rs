@@ -23,13 +23,13 @@ pub trait DocumentBytes: Send {
     fn open(&mut self) -> impl Future<Output = Result<Self::Reader, BytesError>> + Send;
 }
 
-/// Why the bytes of a document could not be opened.
+/// Why the bytes of a document could not be opened or read.
 #[derive(Debug, thiserror::Error)]
 #[non_exhaustive]
 pub enum BytesError {
-    /// The source could not be opened. The message has the text of the error,
+    /// The source could not be opened, or failed while it was read. The message has the text of the error,
     /// so that error is not a source of this one.
-    #[error("the document could not be opened: {0}")]
+    #[error("the document could not be opened or read: {0}")]
     Io(io::Error),
     /// The bytes can be read only once, and they were.
     #[error("the document has to be read twice, and its source can be read only once")]
