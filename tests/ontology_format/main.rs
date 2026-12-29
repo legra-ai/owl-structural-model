@@ -3,37 +3,19 @@
 #![cfg(feature = "format")]
 
 mod formats;
+mod readers;
 
-use std::{
-    error::Error as _,
-    future::{pending, poll_fn},
-    io::Cursor,
-    num::NonZeroU64,
-    pin::Pin,
-};
+use std::{error::Error as _, future::pending, io::Cursor, num::NonZeroU64};
 
 use formats::{
-    Absent, Events, NoStatement, OnceFormat, Replaced, SHOP, TwiceFormat, held, iri, shop,
+    Absent, Events, NoStatement, OnceFormat, Replaced, SHOP, TwiceFormat, held, iri, items, shop,
 };
-use futures_core::Stream;
 use owl_structural_model::{
     BytesError, DeclarationContext, DeclarationFacts, DocumentBytes, DocumentItem,
     DocumentPosition, DocumentSyntax, Entity, EntityKind, EventItems, FormatError, FormatErrorKind,
     FormatInput, NoDeclarations, OntologyFormat, OntologyId, OpenedDocument, Passes, ReadOnce,
 };
 use tokio::io::AsyncReadExt;
-
-async fn items<S>(document: OpenedDocument<S>) -> Vec<Result<DocumentItem, FormatError>>
-where
-    S: Stream<Item = Result<DocumentItem, FormatError>> + Unpin,
-{
-    let (_, mut stream) = document.into_parts();
-    let mut items = Vec::new();
-    while let Some(item) = poll_fn(|context| Pin::new(&mut stream).poll_next(context)).await {
-        items.push(item);
-    }
-    items
-}
 
 async fn read<S: DocumentBytes + 'static>(
     bytes: S,
@@ -77,7 +59,7 @@ async fn the_provided_functions_answer_from_the_items() {
         .await
         .unwrap();
     assert!(kinds.contains(EntityKind::Class));
-    let (header, facts) = TwiceFormat.summarize(input()).await.unwrap().into_parts();
+    let (header, facts, _) = TwiceFormat.summarize(input()).await.unwrap().split();
     assert_eq!(header.imports().len(), 1);
     assert_eq!(facts.len(), 2);
 }

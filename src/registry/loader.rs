@@ -85,7 +85,7 @@ pub trait OntologyLoader: Send + Sync {
     ) -> impl Future<Output = Result<Self::Declarations, Self::Error>> + Send {
         async move {
             let summary = self.summarize(source).await?;
-            Ok(summary.into_parts().1)
+            Ok(summary.split().1)
         }
     }
 

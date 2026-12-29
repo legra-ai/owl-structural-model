@@ -89,7 +89,7 @@ impl OntologyLoader for Loader {
 
     async fn declarations(&self, source: &DocumentSource) -> Result<DeclarationFacts, Infallible> {
         if !self.answers_from_storage {
-            return Ok(self.summarize(source).await?.into_parts().1);
+            return Ok(self.summarize(source).await?.split().1);
         }
         self.lookups_built.fetch_add(1, Ordering::AcqRel);
         Ok(Self::facts())

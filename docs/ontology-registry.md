@@ -141,6 +141,7 @@ All identifiers are newtypes with construction on the type; none is a `String`.
 | `ImportGraph<C>` | Components in dependency order; `root_component()` is last |
 | `Resolution<C>` | What `resolve` returns: the graph and its non-fatal diagnostics |
 | `RegistryDiagnostic<C>`, `OntologyVariant<C>` | Non-fatal findings, such as `DivergentOntology` |
+| `PassedOver` | What a format did not read of a document, as numbers and as a sentence |
 | `RegistryError<E, C>`, `ImportGraphError` | Typed failures |
 | `NoDeclarations` | The empty declaration context |
 | `RegistryResult<T, E, C>` | `Result<T, RegistryError<E, C>>` |
@@ -169,10 +170,18 @@ pub enum RegistryError<E, C> {
 #[non_exhaustive]
 pub enum RegistryDiagnostic<C> {
     DivergentOntology { ontology_iri: Iri<String>, variants: Vec<OntologyVariant<C>> },
+    PassedOver { ontology: Box<OntologyHandle<C>>, passed_over: PassedOver },
 }
 ```
 
 The loader error stays generic, so loader failures remain typed end to end.
+Nothing of a document is left out without a word. An ontology is in the default
+graph of its document, so a format passes over statements in named graphs; a
+reader of pages passes over scripts with JSON-LD. The format counts them in the
+opened document and in the summary as `PassedOver`, the pool keeps that with the stub, every admission
+carries it, and `ImportGraphBuilder::note_passed_over` makes the diagnostic. A
+second session that finds the document in the pool hears of it as well.
+
 Large fields are boxed so every `Result` stays small. A missing root
 (`RootNotFound`) and a missing import (`ImportNotFound`) are distinct from
 each other and from a successful load: a missing root is usually a wrong
@@ -679,6 +688,7 @@ impl<C: Clone + Eq + Ord + Hash> ImportGraphBuilder<C> {
     pub fn new(root: &OntologyHandle<C>) -> Self;
     pub fn add_import(&mut self, importer: &OntologyHandle<C>, target: &OntologyHandle<C>)
         -> Result<(), ImportGraphError>;
+    pub fn note_passed_over(&mut self, ontology: &OntologyHandle<C>, passed_over: PassedOver);
     pub fn build(self) -> Resolution<C>;
 }
 ```
@@ -690,7 +700,7 @@ holds handles only, never annotations or axioms. Ontologies are identified by (o
 content identity): the same content admitted from two locations is one
 ontology. Ontologies not reachable from the root are left out. The result is
 the same for the same edges whatever order they were added in. `build` also
-computes the `DivergentOntology` diagnostics.
+computes the `DivergentOntology` and `PassedOver` diagnostics.
 
 ### Order inside a cycle
 

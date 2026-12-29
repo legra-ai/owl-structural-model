@@ -3,7 +3,7 @@
 use std::{cmp::Ordering, collections::HashMap, hash::Hash};
 
 use super::{
-    ImportComponent, ImportGraph, ImportGraphError, OntologyHandle, OntologyVariant,
+    ImportComponent, ImportGraph, ImportGraphError, OntologyHandle, OntologyVariant, PassedOver,
     RegistryDiagnostic, Resolution, tarjan::Condensation,
 };
 use crate::OntologyId;
@@ -21,6 +21,7 @@ pub struct ImportGraphBuilder<C> {
     index: HashMap<(OntologyId, C), usize>,
     successors: Vec<Vec<usize>>,
     self_imports: Vec<bool>,
+    passed_over: Vec<PassedOver>,
 }
 
 impl<C: Clone + Eq + Ord + Hash> ImportGraphBuilder<C> {
@@ -32,6 +33,7 @@ impl<C: Clone + Eq + Ord + Hash> ImportGraphBuilder<C> {
             index: HashMap::new(),
             successors: Vec::new(),
             self_imports: Vec::new(),
+            passed_over: Vec::new(),
         };
         builder.node(root);
         builder
@@ -62,12 +64,20 @@ impl<C: Clone + Eq + Ord + Hash> ImportGraphBuilder<C> {
         Ok(())
     }
 
+    /// Record what was not read of the document of `ontology`; the resolution
+    /// reports it unless it is nothing.
+    pub fn note_passed_over(&mut self, ontology: &OntologyHandle<C>, passed_over: PassedOver) {
+        let node = self.node(ontology);
+        self.passed_over[node] = passed_over;
+    }
+
     /// Condense the graph reachable from the root and collect diagnostics.
     #[must_use]
     pub fn build(mut self) -> Resolution<C> {
         self.sort_successors();
         let components = Condensation::new(&self.successors).run(0);
-        let diagnostics = self.divergent_ontologies(components.iter().flatten().copied());
+        let mut diagnostics = self.divergent_ontologies(components.iter().flatten().copied());
+        diagnostics.extend(self.incomplete_documents(components.iter().flatten().copied()));
         let components = components
             .into_iter()
             .map(|members| self.component(members))
@@ -81,6 +91,7 @@ impl<C: Clone + Eq + Ord + Hash> ImportGraphBuilder<C> {
             self.nodes.push(handle.clone());
             self.successors.push(Vec::new());
             self.self_imports.push(false);
+            self.passed_over.push(PassedOver::NOTHING);
             self.nodes.len() - 1
         })
     }
@@ -120,6 +131,22 @@ impl<C: Clone + Eq + Ord + Hash> ImportGraphBuilder<C> {
             .filter(|group| group.len() > 1)
             .map(|group| self.divergence(group))
             .collect()
+    }
+
+    fn incomplete_documents(
+        &self,
+        reachable: impl Iterator<Item = usize>,
+    ) -> impl Iterator<Item = RegistryDiagnostic<C>> {
+        let mut nodes: Vec<usize> = reachable
+            .filter(|&node| !self.passed_over[node].is_nothing())
+            .collect();
+        nodes.sort_by(|&left, &right| self.compare(left, right));
+        nodes
+            .into_iter()
+            .map(|node| RegistryDiagnostic::PassedOver {
+                ontology: Box::new(self.nodes[node].clone()),
+                passed_over: self.passed_over[node],
+            })
     }
 
     fn divergence(&self, group: &[usize]) -> RegistryDiagnostic<C> {

@@ -52,8 +52,9 @@ pub use error::StructuralModelError;
 pub use event_comments::EventComments;
 #[cfg(feature = "format")]
 pub use format::{
-    BytesError, DocumentBytes, DocumentEvent, EitherItems, EventItems, FormatError,
-    FormatErrorKind, FormatInput, OntologyFormat, Passes, ReadOnce,
+    BytesError, DocumentBytes, DocumentEvent, EitherItems, EventItems, EventReader, FormatError,
+    FormatErrorKind, FormatInput, OntologyFormat, Passes, Pulled, ReadOnce, TripleFormat,
+    TripleReader,
 };
 pub use individual::Individual;
 pub use key::KeyProperties;
@@ -70,9 +71,9 @@ pub use registry::{
     DocumentSource, DocumentSummary, DocumentSyntax, EntityKinds, FromFingerprint, ImportComponent,
     ImportGraph, ImportGraphBuilder, ImportGraphError, ImportIri, LoaderErrorOf, MemoryBudget,
     NoDeclarations, OntologyHandle, OntologyHeader, OntologyLoader, OntologyPin, OntologyPool,
-    OntologyRegistry, OntologyVariant, OpenedDocument, PoolFailure, PoolItemsOf, PoolLoader,
-    RegistryDiagnostic, RegistryError, RegistryErrorOf, RegistryResult, Residency, Resolution,
-    SourceFingerprint, SourceValidator, ThrashCause, ThrashReport,
+    OntologyRegistry, OntologyVariant, OpenedDocument, PassedOver, PoolFailure, PoolItemsOf,
+    PoolLoader, RegistryDiagnostic, RegistryError, RegistryErrorOf, RegistryResult, Residency,
+    Resolution, SourceFingerprint, SourceValidator, ThrashCause, ThrashReport,
 };
 pub use unary_data_range::UnaryDataRange;
 pub use vocabulary::{

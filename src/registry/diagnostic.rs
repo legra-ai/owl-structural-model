@@ -2,6 +2,8 @@
 
 use iri_rfc3987::Iri;
 
+use super::{OntologyHandle, PassedOver};
+
 /// One distinct version or content of an ontology IRI within a closure.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct OntologyVariant<C> {
@@ -44,5 +46,12 @@ pub enum RegistryDiagnostic<C> {
         ontology_iri: Iri<String>,
         /// Every distinct variant, at least two.
         variants: Vec<OntologyVariant<C>>,
+    },
+    /// A document of the closure was not read completely.
+    PassedOver {
+        /// The ontology, and where its document is.
+        ontology: Box<OntologyHandle<C>>,
+        /// What was not read.
+        passed_over: PassedOver,
     },
 }

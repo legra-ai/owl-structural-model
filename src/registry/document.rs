@@ -2,7 +2,7 @@
 
 use std::fmt;
 
-use super::{DocumentLocation, ImportIri};
+use super::{DocumentLocation, ImportIri, PassedOver};
 use crate::OntologyId;
 
 /// How an ontology document is written down: a concrete syntax, or none
@@ -176,13 +176,42 @@ impl OntologyHeader {
 pub struct OpenedDocument<S> {
     header: OntologyHeader,
     items: S,
+    passed_over: PassedOver,
 }
 
 impl<S> OpenedDocument<S> {
     /// Pair a header with the body stream that follows it.
     #[must_use]
     pub fn new(header: OntologyHeader, items: S) -> Self {
-        Self { header, items }
+        Self {
+            header,
+            items,
+            passed_over: PassedOver::NOTHING,
+        }
+    }
+
+    /// The same, for a document of which `passed_over` was not read.
+    #[must_use]
+    pub fn with_passed_over(mut self, passed_over: PassedOver) -> Self {
+        self.passed_over = passed_over;
+        self
+    }
+
+    /// What was not read of the document, as far as it is known before the
+    /// items. A program that reads a document only once hears of it here.
+    #[must_use]
+    pub fn passed_over(&self) -> PassedOver {
+        self.passed_over
+    }
+
+    /// The same document with another stream of the same items.
+    #[must_use]
+    pub fn map_items<T>(self, map: impl FnOnce(S) -> T) -> OpenedDocument<T> {
+        OpenedDocument {
+            header: self.header,
+            items: map(self.items),
+            passed_over: self.passed_over,
+        }
     }
 
     /// The document's header.
@@ -191,7 +220,14 @@ impl<S> OpenedDocument<S> {
         &self.header
     }
 
-    /// Separate the header from the body stream.
+    /// The header, the body stream, and what was not read.
+    #[must_use]
+    pub fn split(self) -> (OntologyHeader, S, PassedOver) {
+        (self.header, self.items, self.passed_over)
+    }
+
+    /// The same as [`split`](Self::split) without what was not read. It goes
+    /// in a later release, because a caller of it drops that without noticing.
     #[must_use]
     pub fn into_parts(self) -> (OntologyHeader, S) {
         (self.header, self.items)

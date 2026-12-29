@@ -3,7 +3,7 @@
 use std::{error::Error, fmt};
 
 use super::BytesError;
-use crate::{DocumentPosition, DocumentSyntax};
+use crate::{DocumentPosition, DocumentSyntax, PassedOver};
 
 type Cause = Box<dyn Error + Send + Sync>;
 
@@ -22,6 +22,7 @@ struct Details {
     kind: FormatErrorKind,
     position: Option<DocumentPosition>,
     cause: Reason,
+    passed_over: PassedOver,
 }
 
 #[derive(Debug)]
@@ -95,6 +96,14 @@ impl FormatError {
         self
     }
 
+    /// Adds what was not read of the document, when that may be the reason:
+    /// an ontology in a named graph, or in the JSON-LD of a page.
+    #[must_use]
+    pub fn passing_over(mut self, passed_over: PassedOver) -> Self {
+        self.0.passed_over = passed_over;
+        self
+    }
+
     /// What went wrong.
     #[must_use]
     pub fn kind(&self) -> FormatErrorKind {
@@ -105,6 +114,12 @@ impl FormatError {
     #[must_use]
     pub fn position(&self) -> Option<DocumentPosition> {
         self.0.position
+    }
+
+    /// What was not read of the document, if that may be the reason.
+    #[must_use]
+    pub fn passed_over(&self) -> PassedOver {
+        self.0.passed_over
     }
 
     /// The error of the codec, the mapping or the source of the bytes, for a
@@ -122,6 +137,7 @@ impl FormatError {
             kind,
             position: None,
             cause,
+            passed_over: PassedOver::NOTHING,
         }))
     }
 
@@ -155,6 +171,11 @@ impl fmt::Display for FormatError {
                 write!(formatter, "no format was given for {syntax}")
             }
             Reason::Cause(cause) => write!(formatter, "{cause}"),
+        }?;
+        if self.0.passed_over.is_nothing() {
+            Ok(())
+        } else {
+            write!(formatter, "; {}", self.0.passed_over)
         }
     }
 }
