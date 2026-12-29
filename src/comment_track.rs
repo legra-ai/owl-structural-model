@@ -4,7 +4,7 @@ use std::{collections::VecDeque, num::NonZeroUsize};
 
 use rdf_structural_model::DocumentPosition;
 
-use crate::{Comment, CommentPlace, EventNumber, Occurrences};
+use crate::{Comment, CommentPlace, EventNumber, Occurrences, space_before::SpaceBefore};
 
 /// The kind of an event, as far as it decides the place of comments.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -66,11 +66,12 @@ impl CommentTrack {
             .map(|capture| capture.limit)
     }
 
-    /// These bytes come, all of them white space.
+    /// These bytes come, all of them white space. It makes no difference how
+    /// they are divided over several calls, also between `\r` and `\n`.
     #[inline]
     pub fn space(&mut self, bytes: &[u8]) {
         if let Some(capture) = &mut self.capture {
-            capture.space(bytes);
+            capture.space.pass(bytes);
         }
     }
 
@@ -116,8 +117,6 @@ struct Scanned {
     comment: Comment,
     /// The number of tokens before it.
     before: u64,
-    /// Nothing but white space comes before it on its line.
-    is_alone: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -136,10 +135,8 @@ struct Capture {
     tokens: u64,
     /// The tokens up to the end of the last event.
     ended: u64,
-    /// The line breaks since the last token or comment.
-    breaks: usize,
-    /// The last byte was a carriage return.
-    is_after_return: bool,
+    /// The white space since the last token or comment.
+    space: SpaceBefore,
     /// The events so far.
     events: u64,
 }
@@ -154,34 +151,22 @@ impl Capture {
             is_full: false,
             tokens: 0,
             ended: 0,
-            // The first line has nothing before it.
-            breaks: 1,
-            is_after_return: false,
+            space: SpaceBefore::START,
             events: 0,
-        }
-    }
-
-    fn space(&mut self, bytes: &[u8]) {
-        for &byte in bytes {
-            // `\r\n` is one line break.
-            let is_return = byte == b'\r';
-            self.breaks += usize::from(is_return || byte == b'\n' && !self.is_after_return);
-            self.is_after_return = is_return;
         }
     }
 
     /// The comment before this place has an empty line after it, if there is
     /// one: the first line break ends the comment itself.
     fn detach(&mut self) {
-        if self.breaks > 1
+        if self.space.breaks > 1
             && let Some(last) = self.scanned.back_mut()
             // A token since the comment has cleared the line breaks.
             && last.before == self.tokens
         {
             last.comment.detach();
         }
-        self.breaks = 0;
-        self.is_after_return = false;
+        self.space = SpaceBefore::default();
     }
 
     fn token(&mut self) {
@@ -190,19 +175,18 @@ impl Capture {
     }
 
     fn comment(&mut self, text: &str, position: DocumentPosition) {
-        let is_alone = self.breaks > 0;
+        let space = self.space;
         self.detach();
         if size_of::<Comment>() + text.len() > self.limit.get() - self.held {
             self.is_full = true;
             return;
         }
         // The copy has no spare capacity, so this is what was checked.
-        let comment = Comment::new(text.to_owned(), position, false);
+        let comment = Comment::new(text.to_owned(), position, false).after(space);
         self.held += comment.bytes();
         self.scanned.push_back(Scanned {
             comment,
             before: self.tokens,
-            is_alone,
         });
     }
 
@@ -219,7 +203,7 @@ impl Capture {
         {
             let place = match previous {
                 _ if next.before > first => CommentPlace::Within(number),
-                Some(previous) if !next.is_alone => CommentPlace::Beside(previous),
+                Some(previous) if next.comment.indent().is_none() => CommentPlace::Beside(previous),
                 _ => CommentPlace::Above(number),
             };
             self.placed.push((place, next.comment));
