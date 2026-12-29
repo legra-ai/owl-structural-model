@@ -232,7 +232,9 @@ decides which codecs, in which versions, stand behind it:
 - `TripleFormat` is for an RDF codec: it gives triples, and a mapping to OWL makes
   an `OntologyFormat` of it.
 - `PassedOver` says what a format did not read, such as statements in named
-  graphs. Every reader of triples has to answer it.
+  graphs. Every reader of triples has to answer it. Part of it can be known only
+  after the last item: `OntologyFormat::passed_over` gives that, and
+  `PassedOver::and` adds it to what `open` told.
 - `FormatError` says what went wrong and in which line; `cause` gives the codec's
   own error.
 

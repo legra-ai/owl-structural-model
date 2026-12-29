@@ -8,8 +8,8 @@ use std::{
 
 use futures_core::Stream;
 
-use super::FormatError;
-use crate::{DocumentItem, ImportIri, OntologyHeader, OntologyId, OpenedDocument};
+use super::{FormatError, Pulled};
+use crate::{DocumentItem, ImportIri, OntologyHeader, OntologyId, OpenedDocument, PassedOver};
 
 /// What a codec reports while it reads a document.
 #[derive(Debug, Clone, PartialEq)]
@@ -78,6 +78,16 @@ where
                 ended,
             },
         ))
+    }
+}
+
+impl EventItems<Pulled<'_, DocumentEvent>> {
+    /// What the reader left out of the document. It is known when the items
+    /// have ended, also with an error; before that it is
+    /// [`PassedOver::NOTHING`].
+    #[must_use]
+    pub fn passed_over(&self) -> PassedOver {
+        self.events.passed_over()
     }
 }
 

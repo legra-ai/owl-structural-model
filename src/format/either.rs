@@ -11,7 +11,7 @@ use iri_rfc3987::Iri;
 use super::{DocumentBytes, FormatError, FormatInput, OntologyFormat, Passes};
 use crate::{
     DeclarationContext, DeclarationFacts, DocumentItem, DocumentSummary, DocumentSyntax,
-    EntityKinds, OntologyId, OpenedDocument,
+    EntityKinds, OntologyId, OpenedDocument, PassedOver,
 };
 
 /// The items of a document that one of two formats reads.
@@ -74,6 +74,17 @@ impl<A: OntologyFormat, B: OntologyFormat> OntologyFormat for (A, B) {
             Ok(opened.map_items(EitherItems::Second))
         } else {
             Err(FormatError::unsupported(input.syntax()))
+        }
+    }
+
+    fn passed_over<S, D>(&self, items: &Self::Items<S, D>) -> PassedOver
+    where
+        S: DocumentBytes + 'static,
+        D: DeclarationContext + 'static,
+    {
+        match items {
+            EitherItems::First(items) => self.0.passed_over::<S, D>(items),
+            EitherItems::Second(items) => self.1.passed_over::<S, D>(items),
         }
     }
 

@@ -50,6 +50,16 @@ impl LeftOut {
         self.count = self.count.saturating_add(more);
     }
 
+    /// These parts and then those of `later`: the first stays the first.
+    #[must_use]
+    pub const fn and(mut self, later: Self) -> Self {
+        if self.first.is_none() {
+            self.first = later.first;
+        }
+        self.add_unknown(later.count);
+        self
+    }
+
     /// How many parts were left out.
     #[must_use]
     pub const fn count(self) -> u64 {
