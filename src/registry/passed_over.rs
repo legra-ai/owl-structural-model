@@ -33,6 +33,10 @@ pub struct PassedOver {
     /// the context maps to `null` is none: the document says that it is not
     /// RDF.
     pub json_ld_unmapped_members: LeftOut,
+    /// Parts of a document that OWL 2 has no axiom for, such as an
+    /// `intersection_of` of a relation in OBO. The ontology is not complete
+    /// without them.
+    pub without_axiom: LeftOut,
 }
 
 impl PassedOver {
@@ -42,6 +46,7 @@ impl PassedOver {
         json_ld_scripts: 0,
         json_ld_losses: LeftOut::NONE,
         json_ld_unmapped_members: LeftOut::NONE,
+        without_axiom: LeftOut::NONE,
     };
 
     /// The same with this number of statements in named graphs.
@@ -72,6 +77,36 @@ impl PassedOver {
         self
     }
 
+    /// The same with these parts that OWL 2 has no axiom for.
+    #[must_use]
+    pub const fn with_parts_without_axiom(mut self, parts: LeftOut) -> Self {
+        self.without_axiom = parts;
+        self
+    }
+
+    /// This and what was passed over `later` in the same document, such as in
+    /// its body after its header.
+    #[must_use]
+    pub const fn and(self, later: Self) -> Self {
+        // Every field by name, so that a new one cannot be forgotten.
+        let Self {
+            named_graph_statements,
+            json_ld_scripts,
+            json_ld_losses,
+            json_ld_unmapped_members,
+            without_axiom,
+        } = later;
+        Self {
+            named_graph_statements: self
+                .named_graph_statements
+                .saturating_add(named_graph_statements),
+            json_ld_scripts: self.json_ld_scripts.saturating_add(json_ld_scripts),
+            json_ld_losses: self.json_ld_losses.and(json_ld_losses),
+            json_ld_unmapped_members: self.json_ld_unmapped_members.and(json_ld_unmapped_members),
+            without_axiom: self.without_axiom.and(without_axiom),
+        }
+    }
+
     /// Whether everything was read.
     #[must_use]
     pub const fn is_nothing(self) -> bool {
@@ -79,6 +114,7 @@ impl PassedOver {
             && self.json_ld_scripts == 0
             && self.json_ld_losses.is_none()
             && self.json_ld_unmapped_members.is_none()
+            && self.without_axiom.is_none()
     }
 
     /// What was in a place or syntax that the format does not read.
@@ -106,17 +142,29 @@ impl PassedOver {
 
     /// What is missing or wrong in the statements.
     fn lost(self) -> Option<String> {
-        let losses = self.json_ld_losses;
-        let parts = Counted(
-            losses.count(),
+        Self::with_first(
+            self.json_ld_losses,
             "value of the JSON-LD was lost or changed",
             "values of the JSON-LD were lost or changed",
-        );
-        Some(match (losses.first(), losses.count()) {
+        )
+    }
+
+    /// What the document says and OWL cannot.
+    fn beyond_owl(self) -> Option<String> {
+        Self::with_first(
+            self.without_axiom,
+            "part of the document has no axiom in OWL 2",
+            "parts of the document have no axiom in OWL 2",
+        )
+    }
+
+    fn with_first(parts: LeftOut, one: &'static str, many: &'static str) -> Option<String> {
+        let counted = Counted(parts.count(), one, many);
+        Some(match (parts.first(), parts.count()) {
             (_, 0) => return None,
-            (None, _) => parts.to_string(),
-            (Some(first), 1) => format!("{parts}: {first}"),
-            (Some(first), _) => format!("{parts}, the first is {first}"),
+            (None, _) => counted.to_string(),
+            (Some(first), 1) => format!("{counted}: {first}"),
+            (Some(first), _) => format!("{counted}, the first is {first}"),
         })
     }
 
@@ -154,7 +202,12 @@ impl fmt::Display for Counted {
 
 impl fmt::Display for PassedOver {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let parts = [self.unread(), self.lost(), self.unmapped()];
+        let parts = [
+            self.unread(),
+            self.lost(),
+            self.beyond_owl(),
+            self.unmapped(),
+        ];
         let parts: Vec<_> = parts.into_iter().flatten().collect();
         if parts.is_empty() {
             return formatter.write_str("everything was read");

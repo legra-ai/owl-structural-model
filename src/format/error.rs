@@ -43,7 +43,9 @@ pub enum FormatErrorKind {
     Decode,
     /// A memory limit was reached; the message says which.
     Limit,
-    /// A statement has no meaning in OWL 2, and refusals are fatal.
+    /// A statement has no meaning in OWL 2, and refusals are fatal; or what it
+    /// means depends on another document, and nobody gave the answer. The
+    /// document itself is not broken.
     Refused,
     /// The format does not read this syntax.
     Unsupported(DocumentSyntax),
@@ -110,6 +112,17 @@ impl FormatError {
     pub fn passing_over(mut self, passed_over: PassedOver) -> Self {
         self.0.passed_over = passed_over;
         self
+    }
+
+    /// Adds what was left out until this error, unless the format told of it
+    /// itself.
+    #[must_use]
+    pub(crate) fn also_passing_over(self, passed_over: PassedOver) -> Self {
+        if self.passed_over().is_nothing() {
+            self.passing_over(passed_over)
+        } else {
+            self
+        }
     }
 
     /// What went wrong.

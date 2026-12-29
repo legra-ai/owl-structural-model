@@ -133,3 +133,37 @@ fn a_resolution_names_the_documents_in_identity_order() {
         .collect();
     assert_eq!(named, [("a", left), ("b", left)]);
 }
+
+#[test]
+fn a_part_without_an_axiom_makes_a_sentence() {
+    let mut parts = LeftOut::NONE;
+    parts.add("a macro", Some(DocumentPosition::START));
+    let left = PassedOver::NOTHING.with_parts_without_axiom(parts);
+    assert!(!left.is_nothing());
+    assert_eq!(
+        left.to_string(),
+        "1 part of the document has no axiom in OWL 2: a macro in line 1"
+    );
+}
+
+#[test]
+fn two_are_added_and_the_first_stays_the_first() {
+    let mut later = LeftOut::NONE;
+    later.add("a relative IRI", None);
+    let all = |left_out: LeftOut| {
+        PassedOver::NOTHING
+            .with_named_graph_statements(left_out.count())
+            .with_json_ld_scripts(left_out.count())
+            .with_json_ld_losses(left_out)
+            .with_json_ld_unmapped_members(left_out)
+            .with_parts_without_axiom(left_out)
+    };
+    let sum = all(invalid(2)).and(all(later));
+    assert_eq!(sum, all(invalid(3)));
+    assert_eq!(
+        all(unknown(2)).and(all(later)).json_ld_losses.first(),
+        later.first()
+    );
+    assert_eq!(all(later).and(PassedOver::NOTHING), all(later));
+    assert_eq!(PassedOver::NOTHING.and(all(later)), all(later));
+}

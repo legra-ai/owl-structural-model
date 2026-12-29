@@ -8,7 +8,7 @@ use iri_rfc3987::Iri;
 use super::{DocumentBytes, FormatError, FormatInput};
 use crate::{
     Axiom, DeclarationContext, DeclarationFacts, DocumentItem, DocumentSummary, DocumentSyntax,
-    EntityKinds, NoDeclarations, OntologyId, OpenedDocument,
+    EntityKinds, NoDeclarations, OntologyId, OpenedDocument, PassedOver,
 };
 
 /// How often a format reads one document.
@@ -52,6 +52,10 @@ pub trait OntologyFormat: Send + Sync {
     /// The header, then the body as a stream decoded under `declarations`,
     /// the declarations of the document's imports.
     ///
+    /// What the opened document [passed over](OpenedDocument::passed_over) is
+    /// only complete with [`passed_over`](Self::passed_over), after the last
+    /// item.
+    ///
     /// # Errors
     ///
     /// Fails when the document cannot be read up to its first item.
@@ -63,6 +67,26 @@ pub trait OntologyFormat: Send + Sync {
     where
         S: DocumentBytes + 'static,
         D: DeclarationContext + 'static;
+
+    /// What was left out of the document and is only known after the last of
+    /// its `items`, or after an error in them. Before that it is not complete.
+    ///
+    /// It never repeats what [`open`](Self::open) told: a caller adds the two
+    /// with [`PassedOver::and`].
+    ///
+    /// The provided implementation says that nothing was left out. A format
+    /// whose reader can leave out anything must override it, with
+    /// [`EventItems::passed_over`](super::EventItems::passed_over) for the
+    /// items of an [`EventReader`](super::EventReader); so must a format that
+    /// hands the work to another.
+    fn passed_over<S, D>(&self, items: &Self::Items<S, D>) -> PassedOver
+    where
+        S: DocumentBytes + 'static,
+        D: DeclarationContext + 'static,
+    {
+        let _ = items;
+        PassedOver::NOTHING
+    }
 
     /// The header and the entities that the document declares.
     ///
@@ -85,8 +109,16 @@ pub trait OntologyFormat: Send + Sync {
             let (header, mut items, passed_over) = opened.split();
             let mut facts = DeclarationFacts::new();
             while let Some(item) = next(&mut items).await {
-                facts.observe_item(&item?);
+                match item {
+                    Ok(item) => facts.observe_item(&item),
+                    Err(error) => {
+                        let until_then =
+                            passed_over.and(self.passed_over::<S, NoDeclarations>(&items));
+                        return Err(error.also_passing_over(until_then));
+                    }
+                }
             }
+            let passed_over = passed_over.and(self.passed_over::<S, NoDeclarations>(&items));
             Ok(DocumentSummary::new(header, facts).with_passed_over(passed_over))
         }
     }

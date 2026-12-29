@@ -3,6 +3,7 @@
 #![cfg(feature = "format")]
 
 mod formats;
+mod left_out;
 mod readers;
 
 use std::{error::Error as _, future::pending, io::Cursor, num::NonZeroU64};

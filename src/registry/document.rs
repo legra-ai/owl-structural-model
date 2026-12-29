@@ -220,7 +220,9 @@ impl<S> OpenedDocument<S> {
         &self.header
     }
 
-    /// The header, the body stream, and what was not read.
+    /// The header, the body stream, and what was not read as far as it is
+    /// known before the items. The rest is known after the last item:
+    /// [`OntologyFormat::passed_over`](crate::OntologyFormat::passed_over).
     #[must_use]
     pub fn split(self) -> (OntologyHeader, S, PassedOver) {
         (self.header, self.items, self.passed_over)

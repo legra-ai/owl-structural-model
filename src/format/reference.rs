@@ -5,7 +5,7 @@ use iri_rfc3987::Iri;
 use super::{DocumentBytes, FormatError, FormatInput, OntologyFormat, Passes};
 use crate::{
     DeclarationContext, DeclarationFacts, DocumentSummary, DocumentSyntax, EntityKinds, OntologyId,
-    OpenedDocument,
+    OpenedDocument, PassedOver,
 };
 
 impl<F: OntologyFormat + ?Sized> OntologyFormat for &F {
@@ -33,6 +33,14 @@ impl<F: OntologyFormat + ?Sized> OntologyFormat for &F {
         D: DeclarationContext + 'static,
     {
         F::open(self, input, declarations).await
+    }
+
+    fn passed_over<S, D>(&self, items: &Self::Items<S, D>) -> PassedOver
+    where
+        S: DocumentBytes + 'static,
+        D: DeclarationContext + 'static,
+    {
+        F::passed_over::<S, D>(self, items)
     }
 
     async fn summarize<S>(

@@ -5,7 +5,7 @@ use iri_rfc3987::Iri;
 use super::{DocumentBytes, EitherItems, FormatError, FormatInput, OntologyFormat, Passes};
 use crate::{
     DeclarationContext, DeclarationFacts, DocumentSummary, DocumentSyntax, EntityKinds, OntologyId,
-    OpenedDocument,
+    OpenedDocument, PassedOver,
 };
 
 macro_rules! nested {
@@ -45,6 +45,14 @@ macro_rules! tuple_format {
                 D: DeclarationContext + 'static,
             {
                 nested!($(self.$index),+).open(input, declarations).await
+            }
+
+            fn passed_over<S, D>(&self, items: &Self::Items<S, D>) -> PassedOver
+            where
+                S: DocumentBytes + 'static,
+                D: DeclarationContext + 'static,
+            {
+                nested!($(self.$index),+).passed_over::<S, D>(items)
             }
 
             async fn summarize<S>(
