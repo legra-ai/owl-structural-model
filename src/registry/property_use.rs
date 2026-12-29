@@ -1,5 +1,7 @@
 //! How a document uses a property that it does not declare.
 
+use super::iri_table::Flags;
+
 /// How a document uses a property that it does not declare, for a decoder that
 /// has to guess what kind of property it is.
 ///
@@ -73,5 +75,18 @@ impl PropertyUse {
     #[must_use]
     pub const fn is_in_logic(self) -> bool {
         self.in_logic
+    }
+}
+
+impl Flags for PropertyUse {
+    fn to_byte(self) -> u8 {
+        u8::from(self.annotates) | u8::from(self.in_logic) << 1
+    }
+
+    fn from_byte(byte: u8) -> Self {
+        Self {
+            annotates: byte & 1 != 0,
+            in_logic: byte & 2 != 0,
+        }
     }
 }

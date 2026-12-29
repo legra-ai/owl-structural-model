@@ -524,8 +524,9 @@ How the pieces move:
 
 **Two implementations, one contract.**
 
-- *In memory.* `DeclarationFacts` is a map from each declared IRI to its
-  `EntityKinds`, and it implements `DeclarationContext`. A loader of files
+- *In memory.* `DeclarationFacts` is a compact map from each declared IRI to
+  its `EntityKinds`, and it implements `DeclarationContext`. A declaration
+  takes about 11 to 28 bytes more than its IRI; `approx_bytes` tells the whole. A loader of files
   returns it from `summarize`; the reference pool keeps it on the stub and
   answers every lookup at once. Its memory grows with the document's
   declarations and is held for as long as the stub lives.

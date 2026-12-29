@@ -1,10 +1,11 @@
 //! Summary facts a pool keeps on a stub: what one ontology declares.
 
-use std::collections::HashMap;
-
 use iri_rfc3987::Iri;
 
-use super::{DeclarationContext, DeclarationLookupError, DocumentItem, EntityKinds, PropertyUse};
+use super::{
+    ApproxBytes, DeclarationContext, DeclarationLookupError, DocumentItem, EntityKinds,
+    PropertyUse, iri_table::IriTable,
+};
 use crate::{Axiom, Entity};
 
 /// The entities one ontology document declares, with their kinds, held in
@@ -21,11 +22,11 @@ use crate::{Axiom, Entity};
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DeclarationFacts {
     // bounded: the declarations of one document.
-    kinds: HashMap<Iri<String>, EntityKinds>,
+    kinds: IriTable<EntityKinds>,
     // bounded: the properties that one document uses without a declaration,
-    // and none unless its decoder was asked for them. An empty map allocates
+    // and none unless its decoder was asked for them. An empty table allocates
     // nothing.
-    uses: HashMap<Iri<String>, PropertyUse>,
+    uses: IriTable<PropertyUse>,
 }
 
 impl DeclarationFacts {
@@ -37,8 +38,8 @@ impl DeclarationFacts {
 
     /// Record that `entity` is declared.
     pub fn declare(&mut self, entity: &Entity) {
-        let kinds = self.kinds.entry(entity.iri().clone()).or_default();
-        *kinds = kinds.with(entity.kind());
+        self.kinds
+            .update(entity.iri().as_str(), |kinds| kinds.with(entity.kind()));
     }
 
     /// Record the entity of a `Declaration` axiom; ignore any other axiom.
@@ -60,25 +61,21 @@ impl DeclarationFacts {
     /// The kinds `iri` is declared as; empty when it is not declared.
     #[must_use]
     pub fn kinds_of(&self, iri: &Iri<String>) -> EntityKinds {
-        self.kinds.get(iri).copied().unwrap_or_default()
+        self.kinds.get(iri.as_str())
     }
 
     /// Record that the document uses `property`, which it does not declare.
     /// That is no declaration: [`kinds_of`](Self::kinds_of) does not change.
     pub fn note_use(&mut self, property: &Iri<String>, usage: PropertyUse) {
-        match self.uses.get_mut(property) {
-            Some(known) => *known = known.union(usage),
-            None => {
-                self.uses.insert(property.clone(), usage);
-            }
-        }
+        self.uses
+            .update(property.as_str(), |known| known.union(usage));
     }
 
     /// How the document uses `property`. [`PropertyUse::NONE`] unless a decoder
     /// noted a use.
     #[must_use]
     pub fn use_of(&self, property: &Iri<String>) -> PropertyUse {
-        self.uses.get(property).copied().unwrap_or_default()
+        self.uses.get(property.as_str())
     }
 
     /// The number of distinct declared IRIs.
@@ -93,9 +90,22 @@ impl DeclarationFacts {
         self.kinds.is_empty()
     }
 
+    /// The memory of the facts: what they hold, and the room to grow.
+    #[must_use]
+    pub fn approx_bytes(&self) -> ApproxBytes {
+        ApproxBytes::new((self.kinds.bytes() + self.uses.bytes()) as u64)
+    }
+
     /// Every declared IRI with its kinds, in no particular order.
-    pub fn iter(&self) -> impl Iterator<Item = (&Iri<String>, EntityKinds)> {
-        self.kinds.iter().map(|(iri, kinds)| (iri, *kinds))
+    ///
+    /// # Panics
+    ///
+    /// Never: only IRIs are recorded.
+    pub fn iter(&self) -> impl Iterator<Item = (Iri<&str>, EntityKinds)> {
+        self.kinds.iter().map(|(iri, kinds)| {
+            let iri = Iri::parse(iri).expect("the text of an IRI");
+            (iri, kinds)
+        })
     }
 }
 

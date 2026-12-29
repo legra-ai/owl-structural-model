@@ -16,6 +16,7 @@ mod fingerprint;
 mod graph;
 mod handle;
 mod identity;
+mod iri_table;
 mod iris;
 mod item;
 mod left_out;
