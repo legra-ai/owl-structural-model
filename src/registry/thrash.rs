@@ -18,14 +18,15 @@ pub struct ThrashReport {
     budget: MemoryBudget,
     size: Option<ApproxBytes>,
     resident: ApproxBytes,
+    declarations: ApproxBytes,
 }
 
 /// Which of the two things that cause thrashing is wrong.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[non_exhaustive]
 pub enum ThrashCause {
-    /// The ontology alone is larger than the budget, so the pool can never
-    /// keep it and decodes it again on every read. No visiting order helps:
+    /// The ontology alone is larger than the budget, or than what the
+    /// declarations of all ontologies leave of it, so the pool can never keep it and decodes it again on every read. No visiting order helps:
     /// the budget is too small for this ontology, or the consumer must read
     /// it once.
     OntologyExceedsBudget,
@@ -57,6 +58,7 @@ impl ThrashReport {
             budget,
             size: None,
             resident: ApproxBytes::ZERO,
+            declarations: ApproxBytes::ZERO,
         }
     }
 
@@ -72,6 +74,15 @@ impl ThrashReport {
     #[must_use]
     pub const fn with_resident(mut self, resident: ApproxBytes) -> Self {
         self.resident = resident;
+        self
+    }
+
+    /// Add the part of the budget that the declarations of all ontologies
+    /// take. A pool keeps them when it evicts a body, so a body has only the
+    /// rest.
+    #[must_use]
+    pub const fn with_declarations(mut self, declarations: ApproxBytes) -> Self {
+        self.declarations = declarations;
         self
     }
 
@@ -112,12 +123,30 @@ impl ThrashReport {
         self.resident
     }
 
+    /// The memory of the declarations of all ontologies of the pool.
+    #[must_use]
+    pub const fn declarations(&self) -> ApproxBytes {
+        self.declarations
+    }
+
+    /// What a body of `size` is compared with, in words: the whole budget when
+    /// it is larger than that already, or when no declarations take a part.
+    fn space_of(&self, size: ApproxBytes) -> &'static str {
+        if self.declarations == ApproxBytes::ZERO || size > self.budget.limit() {
+            "the budget"
+        } else {
+            "the rest of the budget"
+        }
+    }
+
     /// Whether the budget or the visiting order is wrong.
     #[must_use]
     pub fn cause(&self) -> ThrashCause {
         match self.size {
             None => ThrashCause::Unmeasured,
-            Some(size) if size > self.budget.limit() => ThrashCause::OntologyExceedsBudget,
+            Some(size) if size > self.budget.limit() - self.declarations => {
+                ThrashCause::OntologyExceedsBudget
+            }
             Some(_) => ThrashCause::EvictedBetweenReads,
         }
     }
@@ -127,19 +156,29 @@ impl fmt::Display for ThrashReport {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
             formatter,
-            "{} reloads in {:?} (load time {:?}); budget {}, {} resident; ",
+            "{} reloads in {:?} (load time {:?}); budget {}, {} resident",
             self.reloads, self.window, self.load_time, self.budget, self.resident
         )?;
+        if self.declarations > ApproxBytes::ZERO {
+            write!(
+                formatter,
+                ", {} for the declarations of all ontologies",
+                self.declarations
+            )?;
+        }
+        formatter.write_str("; ")?;
         match (self.size, self.cause()) {
             (Some(size), ThrashCause::OntologyExceedsBudget) => write!(
                 formatter,
-                "the ontology ({size}) is larger than the budget, so it is decoded on every \
-                 read: raise the budget or read it once"
+                "the ontology ({size}) is larger than {}, so it is decoded on every \
+                 read: raise the budget or read it once",
+                self.space_of(size)
             ),
             (Some(size), _) => write!(
                 formatter,
-                "the ontology ({size}) fits the budget but is evicted between reads: check \
-                 the visiting order, or raise the budget to hold the working set"
+                "the ontology ({size}) fits {} but is evicted between reads: check \
+                 the visiting order, or raise the budget to hold the working set",
+                self.space_of(size)
             ),
             (None, _) => formatter.write_str("the ontology has not been measured yet"),
         }

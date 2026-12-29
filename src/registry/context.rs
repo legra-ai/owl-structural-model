@@ -4,7 +4,7 @@ use std::{error::Error, fmt, sync::Arc};
 
 use iri_rfc3987::Iri;
 
-use super::{EntityKinds, PropertyUse};
+use super::{ApproxBytes, EntityKinds, PropertyUse};
 
 /// Asynchronous lookup of declarations: which entity kinds an IRI is
 /// declared as, in one document or in a set of documents.
@@ -51,6 +51,16 @@ pub trait DeclarationContext: Send + Sync {
         let _ = property;
         std::future::ready(Ok(PropertyUse::NONE))
     }
+
+    /// The memory that this context keeps its declarations in. A pool counts
+    /// it in its budget for as long as it keeps the context.
+    ///
+    /// The provided implementation says that it keeps none, which fits a
+    /// reference into a store. An implementation with a table in memory gives
+    /// the size of that table; if it does not, a pool cannot tell its caller.
+    fn approx_bytes(&self) -> ApproxBytes {
+        ApproxBytes::ZERO
+    }
 }
 
 impl<T: DeclarationContext + ?Sized> DeclarationContext for Arc<T> {
@@ -66,6 +76,10 @@ impl<T: DeclarationContext + ?Sized> DeclarationContext for Arc<T> {
         property: &Iri<String>,
     ) -> impl Future<Output = Result<PropertyUse, DeclarationLookupError>> + Send {
         (**self).property_use(property)
+    }
+
+    fn approx_bytes(&self) -> ApproxBytes {
+        (**self).approx_bytes()
     }
 }
 

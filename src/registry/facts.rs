@@ -123,6 +123,10 @@ impl DeclarationContext for DeclarationFacts {
     ) -> impl Future<Output = Result<PropertyUse, DeclarationLookupError>> + Send {
         std::future::ready(Ok(self.use_of(property)))
     }
+
+    fn approx_bytes(&self) -> ApproxBytes {
+        self.approx_bytes()
+    }
 }
 
 impl<'a> FromIterator<&'a Entity> for DeclarationFacts {
