@@ -55,3 +55,12 @@ fn an_import_that_is_not_found_is_named_with_its_stated_locations() {
         )
     );
 }
+
+#[test]
+fn a_message_names_three_locations_and_counts_the_others() {
+    let named = "a copy is at a.ofn or b.ofn or c.ofn";
+    let three = not_found(stated(&["a.ofn", "b.ofn", "c.ofn"]));
+    assert!(three.ends_with(named), "{three}");
+    let many = not_found(stated(&["a.ofn", "b.ofn", "c.ofn", "d.ofn", "e.ofn"]));
+    assert!(many.ends_with(&format!("{named} and 2 more")), "{many}");
+}

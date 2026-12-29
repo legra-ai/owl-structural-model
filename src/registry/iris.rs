@@ -56,7 +56,8 @@ impl ImportIri {
         self.stated_locations.iter()
     }
 
-    /// The stated locations as the end of a message; empty without any.
+    /// The first stated locations as the end of a message, and how many more
+    /// there are; empty without any.
     pub(super) const fn stated(&self) -> Stated<'_> {
         Stated(self)
     }
@@ -85,9 +86,16 @@ impl fmt::Display for ImportIri {
 /// See [`ImportIri::stated`].
 pub(super) struct Stated<'a>(&'a ImportIri);
 
+impl Stated<'_> {
+    /// How many locations one message names. The document decides how many it
+    /// states.
+    const NAMED: usize = 3;
+}
+
 impl fmt::Display for Stated<'_> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        for (index, location) in self.0.stated_locations().enumerate() {
+        let mut locations = self.0.stated_locations();
+        for (index, location) in locations.by_ref().take(Self::NAMED).enumerate() {
             let before = if index == 0 {
                 "; the document says that a copy is at "
             } else {
@@ -95,7 +103,10 @@ impl fmt::Display for Stated<'_> {
             };
             write!(formatter, "{before}{}", location.as_str())?;
         }
-        Ok(())
+        match locations.len() {
+            0 => Ok(()),
+            more => write!(formatter, " and {more} more"),
+        }
     }
 }
 
