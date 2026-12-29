@@ -1,6 +1,6 @@
 //! Why a format could not read a document.
 
-use std::{error::Error, fmt};
+use std::{error::Error, fmt, io};
 
 use super::BytesError;
 use crate::{DocumentPosition, DocumentSyntax, PassedOver};
@@ -52,7 +52,8 @@ pub enum FormatErrorKind {
     NeedsSecondRead,
     /// The document changed between two reads.
     Changed,
-    /// The source of the bytes could not be opened.
+    /// The source of the bytes could not be opened, or failed while it was
+    /// read. The document may be valid.
     Source,
 }
 
@@ -71,6 +72,13 @@ impl FormatError {
     /// The error of a codec or a mapping that reached a memory limit.
     pub fn limit(cause: impl Into<Cause>) -> Self {
         Self::caused(FormatErrorKind::Limit, cause.into())
+    }
+
+    /// The source of the bytes failed while a codec read it. The document is
+    /// not at fault, so this is no [`decode`](Self::decode).
+    #[must_use]
+    pub fn read_failed(error: io::Error) -> Self {
+        BytesError::Io(error).into()
     }
 
     /// The document has no usable ontology header, for `reason`.
