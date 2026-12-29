@@ -68,12 +68,13 @@ pub use rdf_structural_model::{BlankNodeId, DocumentPosition, Literal as OwlLite
 pub use registry::{
     Admission, ApproxBytes, ByteDigest, ContentOf, DeclarationContext, DeclarationFacts,
     DeclarationLookupError, DeclarationsOf, DigestAlgorithm, DocumentItem, DocumentLocation,
-    DocumentSource, DocumentSummary, DocumentSyntax, EntityKinds, FromFingerprint, ImportComponent,
-    ImportGraph, ImportGraphBuilder, ImportGraphError, ImportIri, LoaderErrorOf, MemoryBudget,
-    NoDeclarations, OntologyHandle, OntologyHeader, OntologyLoader, OntologyPin, OntologyPool,
-    OntologyRegistry, OntologyVariant, OpenedDocument, PassedOver, PoolFailure, PoolItemsOf,
-    PoolLoader, RegistryDiagnostic, RegistryError, RegistryErrorOf, RegistryResult, Residency,
-    Resolution, SourceFingerprint, SourceValidator, ThrashCause, ThrashReport,
+    DocumentSource, DocumentSummary, DocumentSyntax, EntityKinds, FirstLeftOut, FromFingerprint,
+    ImportComponent, ImportGraph, ImportGraphBuilder, ImportGraphError, ImportIri, LeftOut,
+    LoaderErrorOf, MemoryBudget, NoDeclarations, OntologyHandle, OntologyHeader, OntologyLoader,
+    OntologyPin, OntologyPool, OntologyRegistry, OntologyVariant, OpenedDocument, PassedOver,
+    PoolFailure, PoolItemsOf, PoolLoader, RegistryDiagnostic, RegistryError, RegistryErrorOf,
+    RegistryResult, Residency, Resolution, SourceFingerprint, SourceValidator, ThrashCause,
+    ThrashReport,
 };
 pub use unary_data_range::UnaryDataRange;
 pub use vocabulary::{

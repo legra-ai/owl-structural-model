@@ -2,9 +2,9 @@
 
 use iri_rfc3987::Iri;
 use owl_structural_model::{
-    Admission, DeclarationFacts, DocumentLocation, DocumentSource, DocumentSummary, DocumentSyntax,
-    ImportGraphBuilder, OntologyHandle, OntologyHeader, OntologyId, OpenedDocument, PassedOver,
-    RegistryDiagnostic,
+    Admission, DeclarationFacts, DocumentLocation, DocumentPosition, DocumentSource,
+    DocumentSummary, DocumentSyntax, ImportGraphBuilder, LeftOut, OntologyHandle, OntologyHeader,
+    OntologyId, OpenedDocument, PassedOver, RegistryDiagnostic,
 };
 
 fn iri(value: &str) -> Iri<String> {
@@ -18,6 +18,22 @@ fn ontology(name: &str) -> OntologyHandle<String> {
         DocumentSyntax::JsonLd,
     );
     OntologyHandle::new(OntologyId::named(name_iri), name.to_owned(), source)
+}
+
+/// This many, the first of them at the start of the document.
+fn invalid(count: u64) -> LeftOut {
+    let mut left_out = LeftOut::NONE;
+    for _ in 0..count {
+        left_out.add("an invalid IRI", Some(DocumentPosition::START));
+    }
+    left_out
+}
+
+/// This many of which nothing else is known.
+fn unknown(count: u64) -> LeftOut {
+    let mut left_out = LeftOut::NONE;
+    left_out.add_unknown(count);
+    left_out
 }
 
 #[test]
@@ -42,8 +58,28 @@ fn every_number_makes_a_sentence() {
             left.with_named_graph_statements(1).with_json_ld_scripts(1),
             "1 statement in a named graph and 1 script with JSON-LD were not read",
         ),
+        (
+            left.with_json_ld_losses(invalid(1)),
+            "1 value of the JSON-LD was lost or changed: an invalid IRI in line 1",
+        ),
+        (
+            left.with_json_ld_losses(invalid(2)),
+            "2 values of the JSON-LD were lost or changed, the first is an invalid IRI in line 1",
+        ),
+        (
+            left.with_json_ld_unmapped_members(invalid(1)),
+            "1 member of the JSON-LD is not mapped by its context, in line 1",
+        ),
+        (
+            left.with_named_graph_statements(2)
+                .with_json_ld_losses(unknown(3))
+                .with_json_ld_unmapped_members(unknown(4)),
+            "2 statements in named graphs were not read; 3 values of the JSON-LD were lost or \
+             changed; 4 members of the JSON-LD are not mapped by their context",
+        ),
     ] {
         assert_eq!(left.to_string(), sentence);
+        assert_eq!(left.is_nothing(), left == PassedOver::NOTHING);
     }
 }
 
