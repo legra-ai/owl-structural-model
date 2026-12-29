@@ -116,7 +116,7 @@ All identifiers are newtypes with construction on the type; none is a `String`.
 
 | Type | Meaning |
 | --- | --- |
-| `ImportIri` | The IRI an `Import(...)` directive names: an ontology IRI or a version IRI |
+| `ImportIri` | The IRI an `Import(...)` directive names: an ontology IRI or a version IRI. Also the locations that the document states for it, as in OWL/JSON: they are for messages, no part of this crate opens them, and they don't count in comparisons |
 | `DocumentLocation` | Where a loader reads bytes (file, URL, catalog-mapped IRI, store reference). Machine-dependent; never part of an ordering |
 | `DocumentSyntax` | Functional, OWL/XML, Manchester, RDF/XML, Turtle, N-Triples, JSON-LD, OWL/JSON, N3, RDFa, OBO, and `StoredGraph` for an RDF graph already held in a store, which has no concrete syntax (`#[non_exhaustive]`). `ALL` lists them; `is_rdf()`, `is_text()` and `decodes_under_declarations()` classify them |
 | `DocumentSource` | A location plus its syntax: what a loader opens, and opens again after eviction |
