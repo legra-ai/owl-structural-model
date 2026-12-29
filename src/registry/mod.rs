@@ -25,6 +25,7 @@ mod order;
 mod passed_over;
 mod pool;
 mod pool_loader;
+mod property_use;
 mod result;
 mod session;
 mod summary;
@@ -51,6 +52,7 @@ pub use memory::{ApproxBytes, MemoryBudget};
 pub use passed_over::PassedOver;
 pub use pool::{OntologyPin, OntologyPool};
 pub use pool_loader::PoolLoader;
+pub use property_use::PropertyUse;
 pub use result::{Admission, RegistryResult};
 pub use session::{
     ContentOf, DeclarationsOf, LoaderErrorOf, OntologyRegistry, PoolItemsOf, RegistryErrorOf,

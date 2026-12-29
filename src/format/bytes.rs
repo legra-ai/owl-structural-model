@@ -28,8 +28,7 @@ pub trait DocumentBytes: Send {
 #[non_exhaustive]
 pub enum BytesError {
     /// The source could not be opened, or failed while it was read. The message
-    /// has the text of the error,
-    /// so that error is not a source of this one.
+    /// has the text of the error, so that error is not a source of this one.
     #[error("the document could not be opened or read: {0}")]
     Io(io::Error),
     /// The bytes can be read only once, and they were.

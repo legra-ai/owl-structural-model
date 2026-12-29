@@ -227,11 +227,4 @@ impl<S> OpenedDocument<S> {
     pub fn split(self) -> (OntologyHeader, S, PassedOver) {
         (self.header, self.items, self.passed_over)
     }
-
-    /// The same as [`split`](Self::split) without what was not read. It goes
-    /// in a later release, because a caller of it drops that without noticing.
-    #[must_use]
-    pub fn into_parts(self) -> (OntologyHeader, S) {
-        (self.header, self.items)
-    }
 }

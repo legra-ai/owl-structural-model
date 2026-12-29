@@ -72,9 +72,9 @@ pub use registry::{
     ImportComponent, ImportGraph, ImportGraphBuilder, ImportGraphError, ImportIri, LeftOut,
     LoaderErrorOf, MemoryBudget, NoDeclarations, OntologyHandle, OntologyHeader, OntologyLoader,
     OntologyPin, OntologyPool, OntologyRegistry, OntologyVariant, OpenedDocument, PassedOver,
-    PoolFailure, PoolItemsOf, PoolLoader, RegistryDiagnostic, RegistryError, RegistryErrorOf,
-    RegistryResult, Residency, Resolution, SourceFingerprint, SourceValidator, ThrashCause,
-    ThrashReport,
+    PoolFailure, PoolItemsOf, PoolLoader, PropertyUse, RegistryDiagnostic, RegistryError,
+    RegistryErrorOf, RegistryResult, Residency, Resolution, SourceFingerprint, SourceValidator,
+    ThrashCause, ThrashReport,
 };
 pub use unary_data_range::UnaryDataRange;
 pub use vocabulary::{

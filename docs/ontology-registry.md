@@ -478,6 +478,10 @@ items from one `items` call to the next for the same scope.
 pub trait DeclarationContext: Send + Sync {
     fn declared_kinds(&self, entity: &Iri<String>)
         -> impl Future<Output = Result<EntityKinds, DeclarationLookupError>> + Send;
+
+    /// Provided: knows of no use.
+    fn property_use(&self, property: &Iri<String>)
+        -> impl Future<Output = Result<PropertyUse, DeclarationLookupError>> + Send;
 }
 ```
 
@@ -495,6 +499,13 @@ trait is used at two levels:
 | One document | `OntologyLoader::Declarations` | The loader | What `summarize` returns beside the header |
 | What a stub keeps | `OntologyPool::StubDeclarations` | The pool | Built `From` the loader's value; outlives eviction. May be nothing at all |
 | A scope of documents | `OntologyPool::Declarations` | The pool | One lookup over the stubs of an imports closure; passed to `open` |
+
+A property without a declaration anywhere has no kind in OWL 2. A decoder whose
+caller lets it guess asks `property_use` how the other documents use it:
+whether it describes an ontology, a class or a property there, and whether it is
+in the logic. That is evidence and no declaration, so it is a type of its own,
+`PropertyUse`; a declaration in any of the documents comes before it. The facts of
+a document hold uses only if its decoder was asked for them.
 
 How the pieces move:
 

@@ -58,11 +58,4 @@ impl<P> Admission<P> {
     pub fn split(self) -> (P, OntologyHeader, PassedOver) {
         (self.pin, self.header, self.passed_over)
     }
-
-    /// The same as [`split`](Self::split) without what was not read. It goes
-    /// in a later release, because a caller of it drops that without noticing.
-    #[must_use]
-    pub fn into_parts(self) -> (P, OntologyHeader) {
-        (self.pin, self.header)
-    }
 }
