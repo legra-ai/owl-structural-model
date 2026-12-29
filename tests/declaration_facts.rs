@@ -1,10 +1,11 @@
 //! The compact table of declarations answers as a map does, in less memory.
 
-use std::collections::HashMap;
+use std::{collections::HashMap, sync::Arc};
 
 use iri_rfc3987::Iri;
 use owl_structural_model::{
-    ApproxBytes, DeclarationFacts, Entity, EntityKind, EntityKinds, PropertyUse,
+    ApproxBytes, DeclarationContext, DeclarationFacts, Entity, EntityKind, EntityKinds,
+    NoDeclarations, PropertyUse,
 };
 use proptest::prelude::*;
 
@@ -100,4 +101,21 @@ fn a_declaration_takes_little_more_than_its_iri() {
         let each = facts.approx_bytes().get() / (id + 1);
         assert!(id < 1_000 || each < 75, "{each} bytes for each of {id}");
     }
+}
+
+/// The size that a pool sees, which knows a context only by its trait.
+fn counted(context: &impl DeclarationContext) -> ApproxBytes {
+    context.approx_bytes()
+}
+
+#[test]
+fn a_context_tells_the_memory_of_its_table() {
+    let mut facts = DeclarationFacts::new();
+    let name = iri("https://example.org/a".into());
+    facts.declare(&Entity::new(EntityKind::Class, name));
+    assert!(facts.approx_bytes() > ApproxBytes::ZERO);
+    assert_eq!(counted(&NoDeclarations), ApproxBytes::ZERO);
+    assert_eq!(counted(&facts), facts.approx_bytes());
+    let shared = Arc::new(facts);
+    assert_eq!(counted(&shared), shared.approx_bytes());
 }

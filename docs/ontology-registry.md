@@ -482,6 +482,9 @@ pub trait DeclarationContext: Send + Sync {
     /// Provided: knows of no use.
     fn property_use(&self, property: &Iri<String>)
         -> impl Future<Output = Result<PropertyUse, DeclarationLookupError>> + Send;
+
+    /// Provided: keeps nothing in memory.
+    fn approx_bytes(&self) -> ApproxBytes;
 }
 ```
 
@@ -506,6 +509,10 @@ whether it describes an ontology, a class or a property there, and whether it is
 in the logic. That is evidence and no declaration, so it is a type of its own,
 `PropertyUse`; a declaration in any of the documents comes before it. The facts of
 a document hold uses only if its decoder was asked for them.
+
+A stub keeps its context when the ontology is evicted, so a pool has to count that
+memory. `approx_bytes` tells it. A reference into a store keeps no table and leaves
+the provided answer, zero.
 
 How the pieces move:
 
@@ -821,8 +828,8 @@ pool implementation must meet this contract:
   fatal to the run that observed it. Callers never retry it.
 - The error names the ontology and its content identity, and carries a
   `ThrashReport`: the reload count, the time window, the measured load time,
-  the pool's `MemoryBudget`, the ontology's measured size and the memory
-  resident at detection.
+  the pool's `MemoryBudget`, the ontology's measured size, the memory
+  resident at detection and the memory of the declarations of all ontologies.
 - Test builds of the reference implementation panic at the detection point,
   with the same fields in the message, so tests cannot mask a thrash.
   Production builds never panic; they return the error.
@@ -833,7 +840,7 @@ message):
 
 | `ThrashCause` | What the report shows | What to change |
 | --- | --- | --- |
-| `OntologyExceedsBudget` | The ontology's size is larger than the budget | The budget, or read the ontology once. No visiting order helps: the pool can never keep it |
+| `OntologyExceedsBudget` | The ontology's size is larger than the budget, or than what the declarations of all ontologies leave of it | The budget, or read the ontology once. No visiting order helps: the pool can never keep it |
 | `EvictedBetweenReads` | The ontology fits, but was evicted between reads | The visiting order (dependency order, finish one ontology before the next), a pin on what is revisited, or a budget that holds the working set |
 | `Unmeasured` | No read of the ontology has reached its end yet | Nothing can be concluded |
 

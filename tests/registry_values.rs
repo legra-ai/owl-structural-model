@@ -269,6 +269,40 @@ fn a_thrash_error_names_the_ontology_the_reloads_the_window_and_the_budget() {
 }
 
 #[test]
+fn the_declarations_of_all_ontologies_leave_a_body_only_the_rest_of_the_budget() {
+    let fits = thrash(Some(3 << 20));
+    assert_eq!(fits.declarations(), ApproxBytes::ZERO);
+    assert_eq!(fits.cause(), ThrashCause::EvictedBetweenReads);
+
+    let two = ApproxBytes::new(2 << 20);
+    let squeezed = fits.with_declarations(two);
+    assert_eq!(squeezed.declarations(), two);
+    assert_eq!(squeezed.cause(), ThrashCause::OntologyExceedsBudget);
+    let message = squeezed.to_string();
+    for part in [
+        "2.0 MiB for the declarations of all ontologies",
+        "(3.0 MiB) is larger than the rest of the budget",
+    ] {
+        assert!(message.contains(part), "{part:?} missing in {message:?}");
+    }
+
+    let small = thrash(Some(1 << 20)).with_declarations(two);
+    assert_eq!(small.cause(), ThrashCause::EvictedBetweenReads);
+    assert!(small.to_string().contains("fits the rest of the budget"));
+
+    let huge = thrash(Some(12 << 20)).with_declarations(two);
+    assert!(
+        huge.to_string()
+            .contains("(12.0 MiB) is larger than the budget"),
+        "{huge}"
+    );
+
+    // Declarations above the whole budget leave a body nothing.
+    let nothing = thrash(Some(1)).with_declarations(ApproxBytes::new(9 << 20));
+    assert_eq!(nothing.cause(), ThrashCause::OntologyExceedsBudget);
+}
+
+#[test]
 fn budgets_and_sizes_are_typed_and_saturate() {
     let budget = MemoryBudget::mebibytes(4);
     assert_eq!(budget.limit().get(), 4 << 20);
