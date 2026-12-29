@@ -10,7 +10,9 @@ mod error;
 mod events;
 mod input;
 mod ontology_format;
+mod pulled;
 mod reference;
+mod triples;
 mod tuples;
 
 pub use bytes::{BytesError, DocumentBytes, ReadOnce};
@@ -19,3 +21,5 @@ pub use error::{FormatError, FormatErrorKind};
 pub use events::{DocumentEvent, EventItems};
 pub use input::FormatInput;
 pub use ontology_format::{OntologyFormat, Passes};
+pub use pulled::{EventReader, Pulled};
+pub use triples::{TripleFormat, TripleReader};

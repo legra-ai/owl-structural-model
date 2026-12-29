@@ -2,7 +2,7 @@
 
 use std::{
     collections::HashSet,
-    future::ready,
+    future::{poll_fn, ready},
     io::{self, Cursor},
     num::NonZeroU64,
     pin::Pin,
@@ -206,4 +206,16 @@ pub(super) fn shop() -> DocumentLocation {
 
 pub(super) fn held(text: &str) -> Arc<[u8]> {
     text.as_bytes().into()
+}
+
+pub(super) async fn items<S>(document: OpenedDocument<S>) -> Vec<Result<DocumentItem, FormatError>>
+where
+    S: Stream<Item = Result<DocumentItem, FormatError>> + Unpin,
+{
+    let (_, mut stream) = document.into_parts();
+    let mut items = Vec::new();
+    while let Some(item) = poll_fn(|context| Pin::new(&mut stream).poll_next(context)).await {
+        items.push(item);
+    }
+    items
 }

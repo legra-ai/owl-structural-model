@@ -81,12 +81,14 @@ pub trait OntologyFormat: Send + Sync {
         S: DocumentBytes + 'static,
     {
         async move {
-            let (header, mut items) = self.open(input, NoDeclarations).await?.into_parts();
+            let opened = self.open(input, NoDeclarations).await?;
+            let passed_over = opened.passed_over();
+            let (header, mut items) = opened.into_parts();
             let mut facts = DeclarationFacts::new();
             while let Some(item) = next(&mut items).await {
                 facts.observe_item(&item?);
             }
-            Ok(DocumentSummary::new(header, facts))
+            Ok(DocumentSummary::new(header, facts).with_passed_over(passed_over))
         }
     }
 

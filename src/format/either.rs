@@ -67,11 +67,11 @@ impl<A: OntologyFormat, B: OntologyFormat> OntologyFormat for (A, B) {
         D: DeclarationContext + 'static,
     {
         if self.0.reads(input.syntax()) {
-            let (header, items) = self.0.open(input, declarations).await?.into_parts();
-            Ok(OpenedDocument::new(header, EitherItems::First(items)))
+            let opened = self.0.open(input, declarations).await?;
+            Ok(opened.map_items(EitherItems::First))
         } else if self.1.reads(input.syntax()) {
-            let (header, items) = self.1.open(input, declarations).await?.into_parts();
-            Ok(OpenedDocument::new(header, EitherItems::Second(items)))
+            let opened = self.1.open(input, declarations).await?;
+            Ok(opened.map_items(EitherItems::Second))
         } else {
             Err(FormatError::unsupported(input.syntax()))
         }

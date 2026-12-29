@@ -1,6 +1,6 @@
 //! What a pool records about a document without decoding its axioms.
 
-use super::OntologyHeader;
+use super::{OntologyHeader, PassedOver};
 
 /// A document's header and its declarations `D`, read without the
 /// declaration context and without keeping the ontology annotations or the
@@ -16,6 +16,7 @@ use super::OntologyHeader;
 pub struct DocumentSummary<D> {
     header: OntologyHeader,
     declarations: D,
+    passed_over: PassedOver,
 }
 
 impl<D> DocumentSummary<D> {
@@ -25,7 +26,21 @@ impl<D> DocumentSummary<D> {
         Self {
             header,
             declarations,
+            passed_over: PassedOver::NOTHING,
         }
+    }
+
+    /// The same, for a document of which `passed_over` was not read.
+    #[must_use]
+    pub fn with_passed_over(mut self, passed_over: PassedOver) -> Self {
+        self.passed_over = passed_over;
+        self
+    }
+
+    /// What was not read of the document.
+    #[must_use]
+    pub fn passed_over(&self) -> PassedOver {
+        self.passed_over
     }
 
     /// The document's header.
@@ -40,7 +55,8 @@ impl<D> DocumentSummary<D> {
         &self.declarations
     }
 
-    /// Separate the header from the declarations.
+    /// Separate the header from the declarations. Ask for
+    /// [`passed_over`](Self::passed_over) first.
     #[must_use]
     pub fn into_parts(self) -> (OntologyHeader, D) {
         (self.header, self.declarations)

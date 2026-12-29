@@ -84,7 +84,8 @@ impl<C> Resolution<C> {
         &self.graph
     }
 
-    /// The non-fatal diagnostics, in identity order of the ontology IRI.
+    /// The non-fatal diagnostics: first the ontologies with several variants,
+    /// then the documents that were not read completely, each in identity order.
     pub fn diagnostics(&self) -> impl ExactSizeIterator<Item = &RegistryDiagnostic<C>> {
         self.diagnostics.iter()
     }

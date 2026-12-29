@@ -225,9 +225,14 @@ decides which codecs, in which versions, stand behind it:
 - `reads` says which syntaxes a format reads. A tuple of two to eight formats is
   a format.
 - `open` gives the header, then the axioms as a stream with back-pressure.
-  `OpenedDocument::from_events` makes that from the events of a codec.
+  `OpenedDocument::from_reader` makes that from a codec with an async function
+  for the next event, and `from_events` from a codec with a stream of events.
 - `DocumentBytes` is where the bytes come from. The format may open them twice if
   `passes` says so; `ReadOnce` is for a source such as standard input.
+- `TripleFormat` is for an RDF codec: it gives triples, and a mapping to OWL makes
+  an `OntologyFormat` of it.
+- `PassedOver` says what a format did not read, such as statements in named
+  graphs. Every reader of triples has to answer it.
 - `FormatError` says what went wrong and in which line; `cause` gives the codec's
   own error.
 

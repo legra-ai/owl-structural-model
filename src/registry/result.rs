@@ -1,6 +1,6 @@
 //! Result shapes shared by the pool and registry contracts.
 
-use super::{OntologyHeader, RegistryError};
+use super::{OntologyHeader, PassedOver, RegistryError};
 
 /// The result of a registry or pool operation.
 pub type RegistryResult<T, E, C> = Result<T, RegistryError<E, C>>;
@@ -11,13 +11,34 @@ pub type RegistryResult<T, E, C> = Result<T, RegistryError<E, C>>;
 pub struct Admission<P> {
     pin: P,
     header: OntologyHeader,
+    passed_over: PassedOver,
 }
 
 impl<P> Admission<P> {
     /// Pair a pin with the admitted document's header.
     #[must_use]
     pub fn new(pin: P, header: OntologyHeader) -> Self {
-        Self { pin, header }
+        Self {
+            pin,
+            header,
+            passed_over: PassedOver::NOTHING,
+        }
+    }
+
+    /// The same, for a document of which `passed_over` was not read. A pool
+    /// keeps it with the stub, so that every session hears of it, and not only
+    /// the first that admits the document.
+    #[must_use]
+    pub fn with_passed_over(mut self, passed_over: PassedOver) -> Self {
+        self.passed_over = passed_over;
+        self
+    }
+
+    /// What was not read of the admitted document. A registry reports it with
+    /// [`ImportGraphBuilder::note_passed_over`](super::ImportGraphBuilder::note_passed_over).
+    #[must_use]
+    pub fn passed_over(&self) -> PassedOver {
+        self.passed_over
     }
 
     /// The pin on the admitted ontology.
@@ -32,7 +53,8 @@ impl<P> Admission<P> {
         &self.header
     }
 
-    /// Separate the pin from the header.
+    /// Separate the pin from the header. Ask for
+    /// [`passed_over`](Self::passed_over) first.
     #[must_use]
     pub fn into_parts(self) -> (P, OntologyHeader) {
         (self.pin, self.header)
