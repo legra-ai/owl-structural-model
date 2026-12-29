@@ -55,12 +55,17 @@ fn a_document_its_summary_and_its_admission_carry_it() {
     assert!(opened.passed_over().is_nothing());
     let opened = opened.with_passed_over(left).map_items(str::len);
     assert_eq!(opened.passed_over(), left);
+    assert_eq!(opened.split(), (header.clone(), 5, left));
     let summary = DocumentSummary::new(header.clone(), DeclarationFacts::new());
     assert!(summary.passed_over().is_nothing());
-    assert_eq!(summary.with_passed_over(left).passed_over(), left);
+    let summary = summary.with_passed_over(left);
+    assert_eq!(summary.passed_over(), left);
+    assert_eq!(summary.split().2, left);
     let admission = Admission::new((), header);
     assert!(admission.passed_over().is_nothing());
-    assert_eq!(admission.with_passed_over(left).passed_over(), left);
+    let admission = admission.with_passed_over(left);
+    assert_eq!(admission.passed_over(), left);
+    assert_eq!(admission.split().2, left);
 }
 
 #[test]

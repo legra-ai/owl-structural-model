@@ -55,8 +55,14 @@ impl<D> DocumentSummary<D> {
         &self.declarations
     }
 
-    /// Separate the header from the declarations. Ask for
-    /// [`passed_over`](Self::passed_over) first.
+    /// The header, the declarations, and what was not read.
+    #[must_use]
+    pub fn split(self) -> (OntologyHeader, D, PassedOver) {
+        (self.header, self.declarations, self.passed_over)
+    }
+
+    /// The same as [`split`](Self::split) without what was not read. It goes
+    /// in a later release, because a caller of it drops that without noticing.
     #[must_use]
     pub fn into_parts(self) -> (OntologyHeader, D) {
         (self.header, self.declarations)

@@ -254,11 +254,11 @@ impl OntologyPool for GraphPool {
             .await
             .map_err(RegistryError::Source)?;
         let content = L::content_id(&fingerprint, &source);
-        let (header, declarations) = loader
+        let (header, declarations, _) = loader
             .summarize(&source)
             .await
             .map_err(RegistryError::Source)?
-            .into_parts();
+            .split();
         self.stubs
             .lock()
             .expect("not poisoned")
@@ -294,11 +294,11 @@ impl OntologyPool for GraphPool {
         handle: &'p OntologyHandle<GraphAtCommit>,
         declarations: ScopeOfGraphs,
     ) -> RegistryResult<Self::Items<'p, L::Error>, L::Error, GraphAtCommit> {
-        let (_, items) = loader
+        let (_, items, _) = loader
             .open(handle.source(), declarations)
             .await
             .map_err(RegistryError::Source)?
-            .into_parts();
+            .split();
         Ok(Box::pin(Body::<L>(items, std::marker::PhantomData)))
     }
 
@@ -342,7 +342,7 @@ impl OntologyRegistry for Session {
                 .pool
                 .admit(&self.loader, source.expect("located"))
                 .await?;
-            let (pin, _) = admission.into_parts();
+            let (pin, _, _) = admission.split();
             handles.push(pin.handle().clone());
             pin.release().await.map_err(RegistryError::pool)?;
         }

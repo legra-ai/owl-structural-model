@@ -212,7 +212,7 @@ pub(super) async fn items<S>(document: OpenedDocument<S>) -> Vec<Result<Document
 where
     S: Stream<Item = Result<DocumentItem, FormatError>> + Unpin,
 {
-    let (_, mut stream) = document.into_parts();
+    let (_, mut stream, _) = document.split();
     let mut items = Vec::new();
     while let Some(item) = poll_fn(|context| Pin::new(&mut stream).poll_next(context)).await {
         items.push(item);

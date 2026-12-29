@@ -220,8 +220,14 @@ impl<S> OpenedDocument<S> {
         &self.header
     }
 
-    /// Separate the header from the body stream. Ask for
-    /// [`passed_over`](Self::passed_over) first.
+    /// The header, the body stream, and what was not read.
+    #[must_use]
+    pub fn split(self) -> (OntologyHeader, S, PassedOver) {
+        (self.header, self.items, self.passed_over)
+    }
+
+    /// The same as [`split`](Self::split) without what was not read. It goes
+    /// in a later release, because a caller of it drops that without noticing.
     #[must_use]
     pub fn into_parts(self) -> (OntologyHeader, S) {
         (self.header, self.items)

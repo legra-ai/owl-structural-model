@@ -138,11 +138,11 @@ impl OntologyPool for MemoryPool {
             .await
             .map_err(RegistryError::Source)?;
         let content = L::content_id(&fingerprint, &source);
-        let (header, declarations) = loader
+        let (header, declarations, _) = loader
             .summarize(&source)
             .await
             .map_err(RegistryError::Source)?
-            .into_parts();
+            .split();
         let _stub: DeclarationFacts = L::stub_declarations(declarations);
         let handle = OntologyHandle::new(header.id().clone(), content, source);
         Ok(Admission::new(FailingPin(handle), header))
@@ -201,7 +201,7 @@ impl OntologyRegistry for Session {
             });
         }
         let admission = self.pool.admit(&self.loader, source()).await?;
-        let (pin, _) = admission.into_parts();
+        let (pin, _, _) = admission.split();
         let resolution = ImportGraphBuilder::new(pin.handle()).build();
         pin.release().await.map_err(RegistryError::pool)?;
         Ok(resolution)

@@ -82,8 +82,7 @@ pub trait OntologyFormat: Send + Sync {
     {
         async move {
             let opened = self.open(input, NoDeclarations).await?;
-            let passed_over = opened.passed_over();
-            let (header, mut items) = opened.into_parts();
+            let (header, mut items, passed_over) = opened.split();
             let mut facts = DeclarationFacts::new();
             while let Some(item) = next(&mut items).await {
                 facts.observe_item(&item?);
@@ -129,7 +128,7 @@ pub trait OntologyFormat: Send + Sync {
         S: DocumentBytes + 'static,
     {
         async move {
-            let (_, mut items) = self.open(input, NoDeclarations).await?.into_parts();
+            let (_, mut items, _) = self.open(input, NoDeclarations).await?.split();
             let mut kinds = EntityKinds::empty();
             while let Some(item) = next(&mut items).await {
                 if let DocumentItem::Axiom(Axiom::Declaration { entity, .. }) = item?

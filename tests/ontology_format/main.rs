@@ -59,7 +59,7 @@ async fn the_provided_functions_answer_from_the_items() {
         .await
         .unwrap();
     assert!(kinds.contains(EntityKind::Class));
-    let (header, facts) = TwiceFormat.summarize(input()).await.unwrap().into_parts();
+    let (header, facts, _) = TwiceFormat.summarize(input()).await.unwrap().split();
     assert_eq!(header.imports().len(), 1);
     assert_eq!(facts.len(), 2);
 }
