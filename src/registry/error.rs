@@ -37,8 +37,9 @@ pub enum RegistryError<E, C> {
         /// The root that resolved to nothing.
         root: Box<ImportIri>,
     },
-    /// No document could be located for an import.
-    #[error("no document for import {import} of {importer:?}")]
+    /// No document could be located for an import. The message also has the
+    /// [locations that the document states](ImportIri::stated_locations).
+    #[error("no document for import {import} of {importer:?}{}", import.stated())]
     ImportNotFound {
         /// The ontology declaring the import.
         importer: Box<OntologyId>,

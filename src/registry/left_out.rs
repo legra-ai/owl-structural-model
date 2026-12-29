@@ -72,7 +72,8 @@ impl LeftOut {
         self.count == 0
     }
 
-    /// The first one, if the reader told of any with [`add`](Self::add).
+    /// The first one that was told with a reason, by [`add`](Self::add). Others
+    /// that [`add_unknown`](Self::add_unknown) counted may be before it.
     #[must_use]
     pub const fn first(self) -> Option<FirstLeftOut> {
         self.first

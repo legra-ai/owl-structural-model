@@ -4,7 +4,7 @@ use std::{error::Error, fmt, sync::Arc};
 
 use iri_rfc3987::Iri;
 
-use super::EntityKinds;
+use super::{EntityKinds, PropertyUse};
 
 /// Asynchronous lookup of declarations: which entity kinds an IRI is
 /// declared as, in one document or in a set of documents.
@@ -37,6 +37,20 @@ pub trait DeclarationContext: Send + Sync {
         &self,
         entity: &Iri<String>,
     ) -> impl Future<Output = Result<EntityKinds, DeclarationLookupError>> + Send;
+
+    /// How `property` is used outside the document, by documents that do not
+    /// declare it themselves. A decoder asks only when its caller allows it to
+    /// guess the kind of a property without a declaration.
+    ///
+    /// The provided implementation knows of no use. A context of several
+    /// others gives the [`union`](PropertyUse::union) of theirs.
+    fn property_use(
+        &self,
+        property: &Iri<String>,
+    ) -> impl Future<Output = Result<PropertyUse, DeclarationLookupError>> + Send {
+        let _ = property;
+        std::future::ready(Ok(PropertyUse::NONE))
+    }
 }
 
 impl<T: DeclarationContext + ?Sized> DeclarationContext for Arc<T> {
@@ -45,6 +59,13 @@ impl<T: DeclarationContext + ?Sized> DeclarationContext for Arc<T> {
         entity: &Iri<String>,
     ) -> impl Future<Output = Result<EntityKinds, DeclarationLookupError>> + Send {
         (**self).declared_kinds(entity)
+    }
+
+    fn property_use(
+        &self,
+        property: &Iri<String>,
+    ) -> impl Future<Output = Result<PropertyUse, DeclarationLookupError>> + Send {
+        (**self).property_use(property)
     }
 }
 

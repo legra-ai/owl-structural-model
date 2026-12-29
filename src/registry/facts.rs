@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use iri_rfc3987::Iri;
 
-use super::{DeclarationContext, DeclarationLookupError, DocumentItem, EntityKinds};
+use super::{DeclarationContext, DeclarationLookupError, DocumentItem, EntityKinds, PropertyUse};
 use crate::{Axiom, Entity};
 
 /// The entities one ontology document declares, with their kinds, held in
@@ -22,6 +22,10 @@ use crate::{Axiom, Entity};
 pub struct DeclarationFacts {
     // bounded: the declarations of one document.
     kinds: HashMap<Iri<String>, EntityKinds>,
+    // bounded: the properties that one document uses without a declaration,
+    // and none unless its decoder was asked for them. An empty map allocates
+    // nothing.
+    uses: HashMap<Iri<String>, PropertyUse>,
 }
 
 impl DeclarationFacts {
@@ -59,6 +63,24 @@ impl DeclarationFacts {
         self.kinds.get(iri).copied().unwrap_or_default()
     }
 
+    /// Record that the document uses `property`, which it does not declare.
+    /// That is no declaration: [`kinds_of`](Self::kinds_of) does not change.
+    pub fn note_use(&mut self, property: &Iri<String>, usage: PropertyUse) {
+        match self.uses.get_mut(property) {
+            Some(known) => *known = known.union(usage),
+            None => {
+                self.uses.insert(property.clone(), usage);
+            }
+        }
+    }
+
+    /// How the document uses `property`. [`PropertyUse::NONE`] unless a decoder
+    /// noted a use.
+    #[must_use]
+    pub fn use_of(&self, property: &Iri<String>) -> PropertyUse {
+        self.uses.get(property).copied().unwrap_or_default()
+    }
+
     /// The number of distinct declared IRIs.
     #[must_use]
     pub fn len(&self) -> usize {
@@ -83,6 +105,13 @@ impl DeclarationContext for DeclarationFacts {
         entity: &Iri<String>,
     ) -> impl Future<Output = Result<EntityKinds, DeclarationLookupError>> + Send {
         std::future::ready(Ok(self.kinds_of(entity)))
+    }
+
+    fn property_use(
+        &self,
+        property: &Iri<String>,
+    ) -> impl Future<Output = Result<PropertyUse, DeclarationLookupError>> + Send {
+        std::future::ready(Ok(self.use_of(property)))
     }
 }
 

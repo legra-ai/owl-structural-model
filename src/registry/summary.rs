@@ -60,11 +60,4 @@ impl<D> DocumentSummary<D> {
     pub fn split(self) -> (OntologyHeader, D, PassedOver) {
         (self.header, self.declarations, self.passed_over)
     }
-
-    /// The same as [`split`](Self::split) without what was not read. It goes
-    /// in a later release, because a caller of it drops that without noticing.
-    #[must_use]
-    pub fn into_parts(self) -> (OntologyHeader, D) {
-        (self.header, self.declarations)
-    }
 }
