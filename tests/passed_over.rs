@@ -71,6 +71,14 @@ fn every_number_makes_a_sentence() {
             "1 member of the JSON-LD is not mapped by its context, in line 1",
         ),
         (
+            left.with_rdf_xml_losses(invalid(1)),
+            "1 part of the RDF/XML was left out: an invalid IRI in line 1",
+        ),
+        (
+            left.with_rdf_xml_losses(invalid(2)),
+            "2 parts of the RDF/XML were left out, the first is an invalid IRI in line 1",
+        ),
+        (
             left.with_named_graph_statements(2)
                 .with_json_ld_losses(unknown(3))
                 .with_json_ld_unmapped_members(unknown(4)),
@@ -157,6 +165,7 @@ fn two_are_added_and_the_first_stays_the_first() {
             .with_json_ld_losses(left_out)
             .with_json_ld_unmapped_members(left_out)
             .with_parts_without_axiom(left_out)
+            .with_rdf_xml_losses(left_out)
     };
     let sum = all(invalid(2)).and(all(later));
     assert_eq!(sum, all(invalid(3)));
