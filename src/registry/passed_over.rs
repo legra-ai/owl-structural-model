@@ -37,6 +37,10 @@ pub struct PassedOver {
     /// `intersection_of` of a relation in OBO. The ontology is not complete
     /// without them.
     pub without_axiom: LeftOut,
+    /// Parts of an RDF/XML document that the rules of RDF/XML leave out of the
+    /// statements, such as an `rdf:parseType="Triple"` without
+    /// `rdf:version="1.2"`.
+    pub rdf_xml_losses: LeftOut,
 }
 
 impl PassedOver {
@@ -47,6 +51,7 @@ impl PassedOver {
         json_ld_losses: LeftOut::NONE,
         json_ld_unmapped_members: LeftOut::NONE,
         without_axiom: LeftOut::NONE,
+        rdf_xml_losses: LeftOut::NONE,
     };
 
     /// The same with this number of statements in named graphs.
@@ -84,6 +89,13 @@ impl PassedOver {
         self
     }
 
+    /// The same with these parts that RDF/XML leaves out of the statements.
+    #[must_use]
+    pub const fn with_rdf_xml_losses(mut self, losses: LeftOut) -> Self {
+        self.rdf_xml_losses = losses;
+        self
+    }
+
     /// This and what was passed over `later` in the same document, such as in
     /// its body after its header.
     #[must_use]
@@ -95,6 +107,7 @@ impl PassedOver {
             json_ld_losses,
             json_ld_unmapped_members,
             without_axiom,
+            rdf_xml_losses,
         } = later;
         Self {
             named_graph_statements: self
@@ -104,6 +117,7 @@ impl PassedOver {
             json_ld_losses: self.json_ld_losses.and(json_ld_losses),
             json_ld_unmapped_members: self.json_ld_unmapped_members.and(json_ld_unmapped_members),
             without_axiom: self.without_axiom.and(without_axiom),
+            rdf_xml_losses: self.rdf_xml_losses.and(rdf_xml_losses),
         }
     }
 
@@ -115,6 +129,7 @@ impl PassedOver {
             && self.json_ld_losses.is_none()
             && self.json_ld_unmapped_members.is_none()
             && self.without_axiom.is_none()
+            && self.rdf_xml_losses.is_none()
     }
 
     /// What was in a place or syntax that the format does not read.
@@ -146,6 +161,15 @@ impl PassedOver {
             self.json_ld_losses,
             "value of the JSON-LD was lost or changed",
             "values of the JSON-LD were lost or changed",
+        )
+    }
+
+    /// What RDF/XML says to leave out.
+    fn left_out(self) -> Option<String> {
+        Self::with_first(
+            self.rdf_xml_losses,
+            "part of the RDF/XML was left out",
+            "parts of the RDF/XML were left out",
         )
     }
 
@@ -205,6 +229,7 @@ impl fmt::Display for PassedOver {
         let parts = [
             self.unread(),
             self.lost(),
+            self.left_out(),
             self.beyond_owl(),
             self.unmapped(),
         ];
